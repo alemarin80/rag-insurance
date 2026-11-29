@@ -26,8 +26,8 @@ Measure the answers, not only the search: is the answer right, does it cite the 
 
 | Check | Rule |
 | :--- | :--- |
-| Right policy | Every citation's `doc_name` is the question's gold policy |
-| Quote is real | Each `quote` appears in one of the 5 chunks, after the same text cleanup the scorer uses |
+| Right policy | At least one citation's `doc_name` is a policy that contains the answer sentence. Citations of other policies are listed in the report, not failed |
+| Quote is real | Each `quote` appears in one of the 5 chunks, after the same text cleanup the scorer uses. A quote shortened with "..." counts if its parts appear in order in one chunk |
 | Page is real | Each cited `doc_name` and `page_number` belongs to one of the 5 chunks, including the extra source pages of merged copies |
 | Cites the answer | At least one citation points to a chunk that contains the answer sentence |
 | Context recall | The answer sentence is in one of the 5 chunks (Hit@5 on these 15) |
@@ -50,7 +50,11 @@ Context precision isn't measured: each question has one labelled sentence, so a 
 - 20 answers measure only large differences. The numbers are a baseline, not a comparison.
 - One person grades. There is no second grader to check the grades against.
 - The 15 questions come from the same `dev` set used to tune search, so they favour today's search.
-- "Right policy" fails a correct answer that also cites a second policy with the same text. The report lists those cases.
+- "Right policy" can't tell whether the question meant a specific policy: most questions don't name one.
+
+## Change after the first run (check version 2, 2026-11-29)
+
+The first run scored right policy 4/15 and quote is real 10/15. In 8 of the 15 questions the answer sentence is in more than one policy, and the generator adds supporting citations from other policies. The generator also shortens quotes with "...". Both checks were too strict, so they were changed as in the table above and recomputed on the saved answers with the `recheck` command, with no new API calls. The run record keeps `rechecked_from_version: 1`.
 
 ## Cost
 

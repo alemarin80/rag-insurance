@@ -30,7 +30,9 @@ def q(**kw):
 
 def test_right_policy():
     assert ge.check_right_policy([cite()], ["bil.pdf"])
-    assert not ge.check_right_policy([cite(), cite("kasko.pdf")], ["bil.pdf"])
+    assert ge.check_right_policy([cite(), cite("kasko.pdf")], ["bil.pdf"])
+    assert not ge.check_right_policy([cite("kasko.pdf")], ["bil.pdf"])
+    assert ge.other_policy_citations([cite(), cite("kasko.pdf")], ["bil.pdf"]) == ["kasko.pdf"]
     assert not ge.check_right_policy([], ["bil.pdf"])
 
 
@@ -173,7 +175,7 @@ def test_run_logs_record_and_details(env, monkeypatch):
 
     monkeypatch.setattr(ge, "ask_detailed", fake_ask)
     monkeypatch.setattr(ge.rev, "git_state", lambda: ("abc123", []))
-    monkeypatch.setattr(ge.rev, "load_chunks", lambda: [{"doc_name": "bil.pdf"}])
+    monkeypatch.setattr(ge.rev, "load_chunks", lambda: CHUNKS)
     monkeypatch.setattr(ge.rev, "save_chunk_snapshot", lambda h: env / f"{h}.jsonl")
     monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-mini" if role == "llm" else "gpt-5-nano"))
     monkeypatch.setattr(ge, "resolve_effort", lambda role: "low")
@@ -280,3 +282,16 @@ def test_report_prints_agreement(env, monkeypatch):
     text = "\n".join(lines)
     assert "1 of 2 exact matches" in text and "t1: human wrong, judge correct" in text
     assert len(rows) == 2
+
+
+def test_quote_real_accepts_parts_in_order():
+    assert ge.check_quote_real([cite(quote="Egenandelen er ... Ved tyveri")], CHUNKS)
+    assert ge.check_quote_real([cite(quote="Egenandelen er … Ved tyveri")], CHUNKS)
+    assert not ge.check_quote_real([cite(quote="Ved tyveri ... Egenandelen er")], CHUNKS)
+    assert not ge.check_quote_real([cite(quote=" ... ")], CHUNKS)
+
+
+def test_answer_policies_include_merged_sources():
+    chunks = [{"doc_name": "a.pdf", "page_number": 1, "content": "Svaret står her.", "sources": [{"doc_name": "b.pdf", "page_number": 2}]},
+              {"doc_name": "c.pdf", "page_number": 1, "content": "Noe annet.", "sources": []}]
+    assert ge.answer_policies("Svaret står her.", chunks) == ["a.pdf", "b.pdf"]

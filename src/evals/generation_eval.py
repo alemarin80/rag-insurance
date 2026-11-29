@@ -11,6 +11,7 @@ Usage:
     python -m src.evals.generation_eval embed            # embeds the missing questions (Gemini free tier)
     python -m src.evals.generation_eval run --dry-run
     python -m src.evals.generation_eval run [--allow-dirty]
+    python -m src.evals.generation_eval recheck [--run RUN_ID]   # recompute the code checks, no API call
     python -m src.evals.generation_eval grade [--run RUN_ID]
     python -m src.evals.generation_eval judge [--run RUN_ID]
     python -m src.evals.generation_eval report [--run RUN_ID]
@@ -53,6 +54,9 @@ MODE = "hybrid_bm25"
 TOP_K = 5
 GRADES = ("correct", "partly", "wrong")
 SCHEMA = 1
+# Version 2 (2026-11-29): right_policy accepts any policy that contains the answer sentence,
+# and a quote shortened with "..." counts if its parts appear in order in one chunk.
+CHECKS_VERSION = 2
 
 # Hand-written traps: the policies are about home, travel and car insurance.
 NEW_TRAPS = [
@@ -156,16 +160,43 @@ def chunk_docs(chunk: dict) -> set[str]:
     return {doc for doc, _ in chunk_pages(chunk)}
 
 
-def check_right_policy(citations: list[dict], gold: list[str]) -> bool:
-    """Every citation names a gold policy. No citations fails, since nothing is cited."""
-    return bool(citations) and all(c["doc_name"] in gold for c in citations)
+def answer_policies(answer: str, all_chunks: list[dict]) -> list[str]:
+    """Every policy with a chunk that contains the answer sentence, merged-copy sources included."""
+    docs: set[str] = set()
+    for c in all_chunks:
+        if rev.contains_answer(c["content"], answer):
+            docs |= chunk_docs(c)
+    return sorted(docs)
+
+
+def check_right_policy(citations: list[dict], policies: list[str]) -> bool:
+    """At least one citation names a policy that contains the answer sentence. No citations fails."""
+    return any(c["doc_name"] in policies for c in citations)
+
+
+def other_policy_citations(citations: list[dict], policies: list[str]) -> list[str]:
+    """Cited policies that don't contain the answer sentence (reported, not failed)."""
+    return sorted({c["doc_name"] for c in citations if c["doc_name"] not in policies})
+
+
+def quote_in(quote: str, text: str) -> bool:
+    """The quote is in the normalized text. A quote shortened with "..." counts if its parts appear in order."""
+    parts = [normalize(x) for x in re.split(r"\.\.\.|…", quote)]
+    parts = [x for x in parts if x]
+    pos = 0
+    for x in parts:
+        i = text.find(x, pos)
+        if i < 0:
+            return False
+        pos = i + len(x)
+    return bool(parts)
 
 
 def check_quote_real(citations: list[dict], chunks: list[dict]) -> bool:
     """Each quote is in one of the chunks, after the scorer's text cleanup (case and spacing)."""
     texts = [normalize(c["content"]) for c in chunks]
     return bool(citations) and all(
-        bool(c["quote"].strip()) and any(normalize(c["quote"]) in t for t in texts) for c in citations
+        any(quote_in(c["quote"], t) for t in texts) for c in citations
     )
 
 
@@ -191,12 +222,18 @@ def check_refusal(is_covered: bool, is_trap: bool) -> bool:
     return (not is_covered) if is_trap else is_covered
 
 
-def run_checks(question: dict, is_covered: bool, citations: list[dict], chunks: list[dict]) -> dict[str, bool | None]:
-    """All code checks for one answer. Checks that don't apply to a trap are None."""
+def run_checks(
+    question: dict, is_covered: bool, citations: list[dict], chunks: list[dict], policies: list[str] | None = None
+) -> dict[str, bool | None]:
+    """All code checks for one answer. Checks that don't apply to a trap are None.
+
+    policies: the policies that contain the answer sentence (default: the question's gold policy).
+    """
     trap = question["type"] == "trap"
+    policies = question["gold_policy"] if policies is None else policies
     return {
         "refusal": check_refusal(is_covered, trap),
-        "right_policy": None if trap else check_right_policy(citations, question["gold_policy"]),
+        "right_policy": None if trap else check_right_policy(citations, policies),
         "quote_real": None if trap else check_quote_real(citations, chunks),
         "page_real": None if trap else check_page_real(citations, chunks),
         "cites_answer": None if trap else check_cites_answer(citations, chunks, question["answer"]),
@@ -338,6 +375,7 @@ def run(allow_dirty: bool = False) -> dict:
 
     bm25.get_index()  # build the index before timing
     gen = resolve("llm")
+    chunks_all = rev.load_chunks()
     results = []
     t_start = time.perf_counter()
     for i, q in enumerate(questions, start=1):
@@ -347,6 +385,7 @@ def run(allow_dirty: bool = False) -> dict:
             for c in r.chunks
         ]
         citations = [c.model_dump() for c in r.answer.citations]
+        policies = answer_policies(q["answer"], chunks_all) if q["answer"] else []
         results.append({
             "id": q["id"],
             "type": q["type"],
@@ -358,12 +397,13 @@ def run(allow_dirty: bool = False) -> dict:
             "tokens_in": r.input_tokens,
             "tokens_out": r.output_tokens,
             "latency_ms": r.latency_ms,
-            "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks),
+            "answer_policies": policies,
+            "other_policies": other_policy_citations(citations, policies) if q["answer"] else [],
+            "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks, policies),
         })
         print(f"{i}/{len(questions)} {q['id']} {q['type']}")
     wall_s = round(time.perf_counter() - t_start, 1)
 
-    chunks_all = rev.load_chunks()
     chunks_hash = sha256(json.dumps(chunks_all, ensure_ascii=False).encode())
     chunks_file = rev.save_chunk_snapshot(chunks_hash)
     now = datetime.now(timezone.utc)
@@ -374,6 +414,7 @@ def run(allow_dirty: bool = False) -> dict:
         "run_id": run_id,
         "time": now.isoformat(timespec="seconds"),
         "schema": SCHEMA,
+        "checks_version": CHECKS_VERSION,
         "commit": commit,
         "dirty": bool(changed),
         "method": MODE,
@@ -394,6 +435,34 @@ def run(allow_dirty: bool = False) -> dict:
     }
     write_jsonl(RUNS_DIR / f"{run_id}.jsonl", results)
     append_jsonl(RUNS_LOG, record)
+    print_summary(record)
+    return record
+
+
+def recheck(run_id: str | None = None) -> dict:
+    """Recompute the code checks of a saved run with the current check version. No API calls.
+
+    The policies that contain each answer sentence come from the run's own chunk snapshot.
+    """
+    run_id = run_id or latest_run_id()
+    records = read_jsonl(RUNS_LOG)
+    record = next(r for r in records if r["run_id"] == run_id)
+    all_chunks = read_jsonl(Path(record["chunks_file"]))
+    questions = {q["id"]: q for q in load_questions()}
+    rows = load_run(run_id)
+    for r in rows:
+        q = questions[r["id"]]
+        policies = answer_policies(q["answer"], all_chunks) if q["answer"] else []
+        r["answer_policies"] = policies
+        r["other_policies"] = other_policy_citations(r["citations"], policies) if q["answer"] else []
+        r["checks"] = run_checks(q, r["is_covered"], r["citations"], r["chunks"], policies)
+    old = record.get("checks_version", 1)
+    record["checks"] = summarize_checks(rows)
+    if old != CHECKS_VERSION:
+        record["rechecked_from_version"] = old
+    record["checks_version"] = CHECKS_VERSION
+    write_jsonl(RUNS_DIR / f"{run_id}.jsonl", rows)
+    write_jsonl(RUNS_LOG, records)
     print_summary(record)
     return record
 
@@ -532,8 +601,13 @@ def agreement(human: dict[str, str], judged: dict[str, str]) -> dict:
 
 
 def right_policy_misses(rows: list[dict]) -> list[str]:
-    """Answerable questions whose answer cites a policy other than the gold one."""
+    """Answerable questions with no citation from a policy that contains the answer sentence."""
     return [r["id"] for r in rows if r["checks"].get("right_policy") is False]
+
+
+def other_policy_rows(rows: list[dict]) -> list[str]:
+    """Answers that also cite policies without the answer sentence, as 'id: policies'."""
+    return [f"{r['id']}: {', '.join(r['other_policies'])}" for r in rows if r.get("other_policies")]
 
 
 def report(run_id: str | None = None, out=print) -> None:
@@ -542,7 +616,8 @@ def report(run_id: str | None = None, out=print) -> None:
     rows = load_run(run_id)
     print_summary_to(record, out)
     miss = right_policy_misses(rows)
-    out("Right-policy failures (check whether the answer is still correct): " + (", ".join(miss) or "none"))
+    out("Right-policy failures: " + (", ".join(miss) or "none"))
+    out("Also cite a policy without the answer sentence: " + ("; ".join(other_policy_rows(rows)) or "none"))
     for r in rows:
         failed = [k for k, v in r["checks"].items() if v is False]
         if failed:
@@ -582,6 +657,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m src.evals.generation_eval", description="Generation evaluation.")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("questions", help="write data/generation_eval.jsonl once (no API call)")
+    p = sub.add_parser("recheck", help="recompute the code checks of a saved run (no API call)")
+    p.add_argument("--run", metavar="RUN_ID", help="default: the latest run")
     sub.add_parser("embed", help="embed the questions that have no saved embedding (Gemini)")
     p = sub.add_parser("run", help="answer all questions and run the code checks (paid generator calls)")
     p.add_argument("--dry-run", action="store_true", help="show the number of calls and a token estimate, call nothing")
@@ -593,6 +670,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "questions":
         make_questions()
+    elif args.command == "recheck":
+        recheck(args.run)
     elif args.command == "embed":
         embed_missing()
     elif args.command == "run":
