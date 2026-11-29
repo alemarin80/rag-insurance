@@ -12,7 +12,7 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Measurable gains:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4).
 - **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
 - **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably.
-- **Answers (step 6):** 19 of 20 answers were graded correct by hand, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and all 4 disagreements were the judge being wrong. See [Answer evaluation](#answer-evaluation-step-6).
+- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. See [Answer evaluation](#answer-evaluation-step-6).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
@@ -197,23 +197,33 @@ Run `20261129T124719788918Z-generation`, checks version 2:
 
 | Grader | Correct | Partly | Wrong | Cost |
 | :--- | ---: | ---: | ---: | ---: |
-| Human | 19 | 0 | 1 | |
-| Judge (`gpt-5-nano`) | 15 | 1 | 4 | $0.011 |
+| Human | 18 | 1 | 1 | |
+| Judge v1 (`gpt-5-nano`, answer sentence only) | 15 | 1 | 4 | $0.011 |
+| Judge v2 (`gpt-5-nano`, plus the passage) | 17 | 1 | 2 | $0.012 |
 
 - All 5 traps were refused, including the two whose key words appear in a policy (`t02` dog dental care, `t03` electric scooter).
 - The one wrong answer, `q046`, is a search miss: point 5.3 wasn't in the 5 chunks, so the generator refused. It failed every check.
-- Most failed checks come from two answers. In `q031` the generator wrote `fremtind_bil_ansvar.pdf | side 2` as the document name: it copied the chunk header from the prompt. In `q029` it cited 12 passages and shortened some quotes beyond what the check accepts. Both answers were still correct.
+- Most failed checks come from two answers. In `q031` the generator wrote `fremtind_bil_ansvar.pdf | side 2` as the document name: it copied the chunk header from the prompt. In `q029` it cited 12 passages and shortened some quotes beyond what the check accepts. Both answers were graded correct.
+- `q092` is graded `partly`. Its answer sentence is a legal-aid exclusion: legal aid doesn't cover disputes about a boat over 15 feet or with an outboard motor over 10 HP. The answer says such a boat is "unntatt fra dekning", which reads as if the boat itself isn't insured. The question, written by the simulator, already mixes the two.
 - 6 of 15 answers also cite a policy that doesn't contain the answer sentence, usually `fremtind_reise.pdf` next to the right one. This is extra citing, not a wrong answer.
 - Cost and time: $0.032 for 20 answers, about 2,000 input and 550 output tokens each, and a median of 5.0 seconds per answer (95th percentile 11.5 s).
 
 ### The judge against the human grades
 
-The judge agreed on 16 of 20 answers (80%). In all 4 disagreements the human graded `correct` and the judge was stricter:
+Judge v1 saw only the answer sentence. It agreed with the human grades on 16 of 20 answers (80%), and its reasons were wrong in all 4 disagreements:
 
-- `q092` and `q083`: the answer sentence is an item in a list under "Dekkes ikke" (not covered). The judge sees only the sentence, not the heading, so it read the item as covered and graded the right answer `wrong`.
-- `q088` and `q029`: the answer adds limits from the policy that the single reference sentence doesn't mention. The judge called them unsupported.
+- `q083` and `q092`: the answer sentence is an item in a list of exclusions. Without the heading, the judge read it as covered.
+- `q088` and `q029`: the answer adds limits from the policy that the single sentence doesn't mention. The judge called them unsupported. In `q088` the answer gives both home policies' limits (50,000 and 100,000 kroner), which is right for a question that names no policy.
 
-So the judge isn't trusted yet. It needs the chunk around the answer sentence, not the sentence alone. Fix that before it replaces human grades.
+A human review of these 4 confirmed 3 grades and changed `q092` from `correct` to `partly`.
+
+Judge v2 also gets the chunk that contains the answer sentence ([spec](docs/specs/step6-generation-eval.md)). It agreed on 17 of 20 (85%):
+
+- Fixed: `q083` and `q029`.
+- Still different: `q088` (judge `partly`: it still calls the second policy's limit unsupported), and `q092` (judge `correct`: it misses that the exclusion is about legal aid).
+- New: `t01`, a trap. The judge graded the refusal `wrong`, though the trap prompt didn't change and v1 graded it `correct`. The same answer got a different grade, so part of the change between v1 and v2 is noise. `gpt-5-nano` is a reasoning model, and the run doesn't make its grades repeatable.
+
+So the judge still isn't a replacement for human grades. The gain from v1 to v2 is one answer, and it was designed on the same 20 answers it's measured on, so it's optimistic.
 
 ### Change after the first run
 
@@ -222,7 +232,7 @@ The first version of two checks was too strict: right policy passed 4 of 15 and 
 ### Known flaws
 
 - 20 answers show only large differences. These numbers are a baseline, not a comparison.
-- One person graded, and nobody checked the grades.
+- One person graded. Only the 4 answers where the judge disagreed were reviewed again.
 - The 15 questions come from the `dev` set used to tune search, so they favour today's search.
 - Most questions don't name a policy, so "right policy" can't tell whether a question meant a specific one.
 
@@ -235,7 +245,7 @@ The first version of two checks was too strict: right policy passed 4 of 15 and 
 | `python -m src.evals.generation_eval run` | Answers the 20 questions and runs the checks (paid generator calls) |
 | `python -m src.evals.generation_eval recheck` | Recomputes the checks of a saved run, no API call |
 | `python -m src.evals.generation_eval grade` | Grades the answers by hand. You can stop and resume |
-| `python -m src.evals.generation_eval judge` | Grades the answers with the judge LLM (paid) |
+| `python -m src.evals.generation_eval judge` | Grades the answers with the judge LLM (paid). `--version 1` gives it only the answer sentence, `--version 2` (default) also the passage |
 | `python -m src.evals.generation_eval report` | Shows the checks, grades and judge agreement |
 
 `grade`, `judge`, `report` and `recheck` take `--run RUN_ID` and default to the latest run. Set `JUDGE_PROVIDER` and `JUDGE_MODEL` to a different model than the generator.
