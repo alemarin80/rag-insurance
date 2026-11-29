@@ -2,7 +2,7 @@
 
 Run on 2026-11-27, commit `78fe373`, 60 `dev` questions, 209 chunks.
 
-This run used scorer version 1, which marked results by page. It had two flaws: identical chunks got equal scores in arbitrary order, and some pages that answer a question weren't marked correct. Scorer version 2 replaces it, so don't compare these numbers with later runs. See [Improving retrieval](../../README.md#improving-retrieval).
+This run used scorer version 1, which marked results by page. It had two flaws: identical chunks got equal scores in arbitrary order, and some pages that answer a question weren't marked correct. Scorer version 2 replaces it, so don't compare these numbers with later runs. See [Retrieval improvement](../../README.md#retrieval-improvement).
 
 ## What was evaluated
 

@@ -1,16 +1,29 @@
 # Norwegian insurance policy RAG and evaluation
 
-This repository shows how to build and evaluate a retrieval-augmented generation (RAG) pipeline over Norwegian insurance policy terms (*forsikringsvilkår*) without an orchestration framework. It is for engineers who want a small, readable example of hybrid retrieval, citation-grounded answers, and automated evaluation. After the Quickstart, you can ask policy questions through an API and score the answers with a simulated user and a judge based on a large language model (LLM).
+This repository builds a retrieval-augmented generation (RAG) pipeline over Norwegian insurance policy terms (*forsikringsvilkår*) without an orchestration framework, and improves its retrieval one measured step at a time. Each change gets a spec, a score on a fixed set of questions, and a written verdict, including when the change shows no measurable gain. It is for engineers who want a small, readable example of evaluation-first RAG work: hybrid retrieval, citation-grounded answers, and a retrieval evaluation that needs no LLM judge.
+
+After the Quickstart, you can ask policy questions through an API and score retrieval with the committed questions.
 
 This repository doesn't include a web UI, authentication, or the policy PDFs.
 
+## Results at a glance
+
+- **Best search method:** `hybrid_bm25_rerank`: vector search plus BM25 word search, merged with Reciprocal Rank Fusion (RRF), then reordered by a cross-encoder reranker. On the reworded questions it scores nDCG@5 0.829, against 0.722 without the reranker.
+- **Measurable gains:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4).
+- **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. The API doesn't use it.
+- **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably. Their gain should show in the answers, which [step 6](docs/plan.md) measures.
+- **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
+
+For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
+
 ## Architecture
 
-The pipeline has four parts:
+The pipeline has five parts:
 
-- **Storage and retrieval** (`src/ingestion/`, `src/retrieval/`): PostgreSQL 16 with `pgvector` stores 768-dimension `gemini-embedding-2-preview` embeddings in an HNSW (Hierarchical Navigable Small World) index. A GIN (Generalized Inverted Index) over `to_tsvector('norwegian', ...)` provides PostgreSQL keyword search. `hybrid` merges the vector and keyword result lists with Reciprocal Rank Fusion (RRF). BM25 (`src/retrieval/bm25.py`) is a separate word search in memory, used so far only by the retrieval evaluation.
+- **Storage and retrieval** (`src/ingestion/`, `src/retrieval/`): PostgreSQL 16 with `pgvector` stores 768-dimension `gemini-embedding-2-preview` embeddings in an HNSW (Hierarchical Navigable Small World) index. A GIN (Generalized Inverted Index) over `to_tsvector('norwegian', ...)` provides PostgreSQL keyword search. `hybrid` merges the vector and keyword result lists with Reciprocal Rank Fusion (RRF). BM25 (`src/retrieval/bm25.py`) is a separate word search in memory. Only the retrieval evaluation uses it.
 - **Grounded generation** (`src/generation/rag.py`): `ask()` retrieves the top chunks, then the configured LLM returns a Pydantic-validated answer with `[doc_name, page_number, quote]` citations. It refuses when the retrieved excerpts don't answer the question.
-- **Automated evaluation** (`src/evals/run_eval.py`): A question simulator generates a fixed Norwegian question set in `data/eval_set.json`. The set covers exact clause lookups, informal customer scenarios, exclusion edge cases, and unanswerable trap questions. An LLM judge scores faithfulness and relevance, and every run is logged to the `eval_logs` table. A second script, `src/evals/simulate_users.py` (`python -m src.evals.simulate_users`), plays three simulated policyholders in two-turn conversations through `ask()` and logs their ratings to `user_feedback`.
+- **Retrieval evaluation** (`src/evals/retrieval_eval.py`): Scores each search method on the committed questions in `data/retrieval_eval.jsonl`, with no LLM call. Every run is logged to `results/retrieval_runs.jsonl`, and its per-question rankings to `results/runs/`. See [Retrieval improvement](#retrieval-improvement).
+- **Old end-to-end evaluation** (`src/evals/run_eval.py`): A question simulator generates a fixed Norwegian question set in `data/eval_set.json`. The set covers exact clause lookups, informal customer scenarios, exclusion edge cases, and unanswerable trap questions. An LLM judge scores faithfulness and relevance, and every run is logged to the `eval_logs` table. A second script, `src/evals/simulate_users.py` (`python -m src.evals.simulate_users`), plays three simulated policyholders in two-turn conversations through `ask()` and logs their ratings to `user_feedback`.
 - **API and feedback** (`src/api/app.py`): A FastAPI service with `/health`, `/ask`, and `/feedback`. `/feedback` stores thumbs-up or thumbs-down ratings in the `user_feedback` table. The `source` column marks each row as `real` (from the API) or `simulated` (from `simulate_users`).
 
 ![System flow. Top row: policy PDFs are ingested into Postgres, which the ask() pipeline searches to retrieve chunks and generate an answer. Blue row: simulation and evaluation scripts. Orange row: real use through the FastAPI service.](docs/flowchart.svg)
@@ -22,7 +35,7 @@ The top row is the pipeline. The blue row is the simulation and evaluation scrip
 - **Chunking:** Sentences are added to a chunk until the next one would pass 1,200 characters. The next chunk starts with the last sentences of the previous one, up to 200 characters. A chunk can cross a page break and is cited by its first page. A sentence over 1,200 characters is cut by character count.
 - **Hybrid retrieval:** The vector side and the PostgreSQL keyword side each return 30 candidates. RRF scores each chunk as the sum of `1 / (60 + rank)` over both lists, and the top 5 go to the generator.
 - **Keyword query:** The keyword side uses `plainto_tsquery`, which requires every query word to match, after stemming and without stop words. On the retrieval questions it matched 2 of 53, so the ranking comes almost only from the vector side (see [Search methods](#search-methods)).
-- **No reranker:** The pipeline passes the top 5 chunks straight to the generator.
+- **Reranker:** Only the retrieval evaluation uses one (`hybrid_bm25_rerank`, step 5). The API passes the top 5 chunks straight to the generator.
 - **Embeddings:** Always Gemini at 768 dimensions, so the vector index doesn't change when you switch the generator or the judge.
 
 ## Choose providers and models
@@ -94,7 +107,15 @@ To run the pipeline:
    python -m src.ops.data status
    ```
 
-1. Run the benchmark. It compares `vector` and `hybrid` retrieval and prints a summary line per mode:
+1. Score retrieval with the committed questions. The run calls no LLM, only the Gemini API for the query embeddings:
+
+   ```bash
+   python -m src.evals.retrieval_eval run --mode hybrid_bm25 --wording reworded
+   ```
+
+   The questions were written from five specific policy PDFs, whose file names are in `data/retrieval_eval.jsonl`. With other PDFs, `python -m src.evals.retrieval_eval answers` lists the answer sentences that no chunk contains, and those questions score 0.
+
+1. Optional: run the [old end-to-end evaluation](#old-end-to-end-evaluation). It makes paid LLM calls for the answers and the judge:
 
    ```bash
    python -m src.evals.run_eval
@@ -118,12 +139,20 @@ Run these commands from the repository root with the virtual environment active.
 
 ### Build
 
-After you change the PDFs, the chunk size or `EMBED_MODEL`, run:
+After you change the PDFs, the chunking or `EMBED_MODEL`, run:
 
 ```bash
-python -m src.ingestion.ingest               # replace all chunks
-python -m src.ops.data reset eval_set --yes  # old questions are stale
-python -m src.evals.run_eval                 # new questions and benchmark
+python -m src.ingestion.ingest           # replace all chunks
+python -m src.evals.retrieval_eval answers  # answer sentences still found?
+```
+
+The ingest computes all embeddings before it replaces the table, and it reuses the stored vector of any chunk whose text didn't change. The retrieval questions in `data/retrieval_eval.jsonl` are committed: don't regenerate them, because later runs compare with earlier ones on the same questions.
+
+The old end-to-end evaluation has its own questions. To regenerate them after a change, run:
+
+```bash
+python -m src.ops.data reset eval_set --yes
+python -m src.evals.run_eval
 ```
 
 ### Check
@@ -170,11 +199,9 @@ To check that each provider and model works, run the live smoke test. It costs a
 python -m tests.smoke_llm --e2e
 ```
 
-## Improving retrieval
+## Retrieval improvement
 
 The goal is the process: change one thing, measure it, and write down what the measurement can't tell. Evaluation flaws are fixed in a new scorer version, and numbers are compared only within one version. The `test` questions stay unscored until the final comparison. For the order of work, see the [plan](docs/plan.md).
-
-A retrieved chunk is correct if it contains the question's answer sentence, whichever document it comes from (scorer version 2, see the [spec](docs/specs/step0-retrieval-eval.md)).
 
 ### Search methods
 
@@ -186,16 +213,66 @@ The project has two different word searches. BM25 doesn't use the PostgreSQL key
 | `hybrid` | `vector` plus PostgreSQL keyword search (`plainto_tsquery`), merged with RRF. A chunk matches the keyword side only if it contains every word of the question, after stemming and without stop words | `--mode hybrid`, the API default, `run_eval` |
 | `bm25` | BM25 in memory (`src/retrieval/bm25.py`). Every chunk gets a score for each question word it contains, weighted by how rare the word is | `--mode bm25` only |
 | `hybrid_bm25` | `vector` plus `bm25`, merged with RRF: the top 30 chunks of each side, scored `1 / (60 + rank)` per side | `--mode hybrid_bm25` only |
+| `hybrid_bm25_rerank` | The `hybrid_bm25` top 20, reordered by the cross-encoder `BAAI/bge-reranker-v2-m3`, which reads the question and each chunk together | `--mode hybrid_bm25_rerank` only |
 
-The PostgreSQL keyword search matches almost nothing: 2 of the 53 `dev` questions in the original wording, and 1 in the reworded wording. Today's `hybrid` is therefore close to `vector` alone. It stays as the baseline for `hybrid_bm25` (step 4), which uses BM25 instead.
+The PostgreSQL keyword search matches almost nothing: 2 of the 53 `dev` questions in the original wording, and 1 in the reworded wording. `hybrid` is therefore close to `vector` alone. It stays as the baseline for `hybrid_bm25` (step 4), which uses BM25 instead.
 
 For example, `q043` asks `Hva er erstatningen for tyveri av sykkel registrert i FG-godkjent sykkelregister?`. Every word is in the chunk, so the keyword search matches. Its reworded version, `Hvor mye får jeg hvis sykkelen min blir stjålet og den står i et godkjent sykkelregister?`, contains words that the chunk doesn't, so the keyword search finds nothing. BM25 still scores the chunk on `sykkel` and `sykkelregister`.
 
-### Results
+### How scoring works
+
+Each question stores an answer sentence copied from the policy text. A retrieved chunk is correct if it contains that sentence, whichever document it comes from, so the labels survive re-chunking (scorer version 2, see the [spec](docs/specs/step0-retrieval-eval.md)). For each question, the scorer takes the rank of the first correct chunk in the top 20:
+
+- **Hit@k:** 1 if a correct chunk is in the top k (1, 5 or 20), else 0.
+- **MRR@20:** 1 divided by the rank of the first correct chunk, or 0 if none is in the top 20.
+- **nDCG@5:** 1 divided by log2(rank + 1) if the first correct chunk is in the top 5, else 0. Rank 1 scores 1.0, rank 2 scores 0.63 and rank 5 scores 0.39. It's the main measure.
+
+Each metric is the mean over the questions. To compare two runs, the scorer takes the per-question difference in nDCG@5 and draws 10,000 bootstrap samples of it. A difference is measurable only if the 95% interval excludes 0.
+
+There are 78 questions: 53 `dev` questions for tuning and 25 `test` questions, kept unscored until the final comparison.
 
 Many questions repeat the policy text word for word, which flatters word search. Each question that repeats 4 or more words in a row from its source chunk also has a reworded version, with the same answer sentence: 23 of the 53 `dev` questions. "Original" uses the questions as generated, "reworded" uses the reworded version where one exists.
 
-The following table shows scorer version 2 on 53 `dev` questions:
+### Score history
+
+Each step changes one thing. The following tables show nDCG@5 for each search method after each step, on the 53 `dev` questions with scorer version 2. Steps 1 and 4 add a search method (a new column), and steps 2a, 2b and 3 change the chunks (a new row). For chunk counts, sizes and every metric, see the [step details](docs/reports/retrieval-steps.md).
+
+Reworded wording (the harder questions, and the baseline for later steps):
+
+| After step | Change | Chunks | `vector` | `hybrid` | `bm25` | `hybrid_bm25` |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| 0, 1, 4 | Starting chunks; `bm25` (step 1) and `hybrid_bm25` (step 4) added | 209 | 0.662 | 0.662 | 0.686 | 0.728 |
+| 2a | Cover tables written per column | 209 | 0.622 | 0.622 | 0.696 | 0.697 |
+| 2b | Chunks cut at sentence ends | 183 | 0.650 | 0.650 | 0.715 | 0.715 |
+| 3 | Identical chunks stored once | 164 | 0.660 | 0.660 | 0.714 | 0.722 |
+
+Original wording (questions that often copy the policy text, which favors word search):
+
+| After step | Change | Chunks | `vector` | `hybrid` | `bm25` | `hybrid_bm25` |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| 0, 1, 4 | Starting chunks; `bm25` (step 1) and `hybrid_bm25` (step 4) added | 209 | 0.726 | 0.737 | 0.830 | 0.842 |
+| 2a | Cover tables written per column | 209 | 0.699 | 0.710 | 0.822 | 0.820 |
+| 2b | Chunks cut at sentence ends | 183 | 0.713 | 0.713 | 0.827 | 0.821 |
+| 3 | Identical chunks stored once | 164 | 0.723 | 0.723 | 0.836 | 0.829 |
+
+Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](docs/specs/step5-reranker.md)). It only reorders the top 20, so Hit@20 can't change:
+
+| Wording | `hybrid_bm25` | `hybrid_bm25_rerank` | Difference (95% interval) | Verdict |
+| :--- | ---: | ---: | :--- | :--- |
+| Reworded | 0.722 | 0.829 | +0.107 (+0.029 to +0.189) | Measurable gain |
+| Original | 0.829 | 0.884 | +0.055 (-0.014 to +0.131) | No measurable difference |
+
+What the history shows:
+
+- The choice of search method matters most. The reranker is the largest gain, and the only one measurable on the reworded wording. `hybrid_bm25` against `hybrid` is measurable on the original wording: +0.105 (95% interval +0.036 to +0.178). On the reworded wording it's +0.067, which isn't measurable.
+- The chunk changes (steps 2a, 2b and 3) leave the scores about where they started. From the starting chunks to step 3, no method changed measurably on either wording. The mean change is between -0.014 and +0.028.
+- Under the flat means, single questions move both ways. For example, `vector` on the reworded wording got better on 12 questions and worse on 16 from the starting chunks to step 3.
+- Retrieval scoring can't show what the chunk changes were for. Tables that keep covered and excluded items apart, and chunks that end at sentence ends, should help the answers. Step 6 measures answers.
+- With 53 questions, a mean nDCG@5 difference must be about 0.07 to 0.1 to be measurable.
+
+### Search methods compared (starting chunks)
+
+The following table shows all metrics on the starting chunks (209 chunks, before step 2a), on 53 `dev` questions:
 
 | Method | Wording | Hit@1 | Hit@5 | Hit@20 | MRR@20 | nDCG@5 |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -214,82 +291,11 @@ The following table shows scorer version 2 on 53 `dev` questions:
 - `bm25` (step 1, [spec](docs/specs/step1-bm25.md)) is BM25 word search with Norwegian stemming. On the original wording it leads `vector` on every metric: 16 questions better, 9 worse, nDCG@5 +0.104 (95% interval -0.008 to +0.213). The interval includes 0, so this is no measurable difference, and the copied words favor `bm25`.
 - On the reworded wording, `bm25` and `vector` are level: 16 questions better, 13 worse, nDCG@5 +0.024 (95% interval -0.106 to +0.154). `bm25` finds the answer in the top 20 less often (0.887 against 0.943).
 - `bm25` and `vector` miss different questions. On the reworded wording each misses 11 in the top 5, but only 4 of them are the same (`q046`, `q064`, `q082`, `q088`). This is the case for combining them in step 4.
-- `hybrid_bm25` (step 4, [spec](docs/specs/step4-hybrid-bm25.md)) against today's `hybrid`, on nDCG@5:
+- `hybrid_bm25` (step 4, [spec](docs/specs/step4-hybrid-bm25.md)) against `hybrid`, on nDCG@5:
   - Original wording: 13 questions better, 2 worse, +0.105 (95% interval +0.036 to +0.178). This is the first measurable gain, but the copied words help the BM25 side.
   - Reworded wording: 14 better (for example `q007`, `q043`, `q090`), 5 worse (`q009`, `q029`, `q035`, `q060`, `q072`), +0.067 (95% interval -0.021 to +0.156). No measurable difference.
   - Against `vector` and `bm25` alone on the reworded wording, it's ahead too (+0.067 and +0.043), but neither difference is measurable.
 - Fusion found fewer extra answers than the different misses promised: `hybrid_bm25` still misses 9 reworded questions in the top 5, against 11 for each side alone.
-
-### Table-aware extraction (step 2a)
-
-The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. All 118 tables are now written as `Omfattes: ... Omfattes ikke: ...` ([spec](docs/specs/step2a-table-extraction.md)). The chunking didn't change: still 209 chunks.
-
-The following table shows nDCG@5 on 53 `dev` questions, before and after:
-
-| Method | Original wording | Reworded wording |
-| :--- | :--- | :--- |
-| `vector` | 0.726 to 0.699 | 0.662 to 0.622 |
-| `hybrid` | 0.737 to 0.710 | 0.662 to 0.622 |
-| `bm25` | 0.830 to 0.822 | 0.686 to 0.696 |
-| `hybrid_bm25` | 0.842 to 0.820 | 0.728 to 0.697 |
-
-None of the 8 differences is measurable: every 95% interval includes 0. Retrieval scoring can't show the gain, because the answer sentence was in the chunk before too, only next to items from the other column. The gain should show in the answers, which step 6 measures.
-
-### Sentence chunking (step 2b)
-
-Before this step, 136 of 209 chunks were cut at exactly 1,200 characters, often mid-word, and 21 were page tails under 300 characters. Now the pages of each PDF are joined and cut at sentence ends ([spec](docs/specs/step2b-sentence-chunking.md)). The size limit stays 1,200 characters.
-
-| | Before | After |
-| :--- | ---: | ---: |
-| Chunks | 209 | 183 |
-| Median size | 1,200 characters | 1,145 characters |
-| Smallest chunk | 18 characters | 310 characters |
-| Chunks under 300 characters | 21 | 0 |
-
-The following table shows nDCG@5 on 53 `dev` questions, before and after:
-
-| Method | Original wording | Reworded wording |
-| :--- | :--- | :--- |
-| `vector` | 0.699 to 0.713 | 0.622 to 0.650 |
-| `hybrid` | 0.710 to 0.713 | 0.622 to 0.650 |
-| `bm25` | 0.822 to 0.827 | 0.696 to 0.715 |
-| `hybrid_bm25` | 0.820 to 0.821 | 0.697 to 0.715 |
-
-None of the 8 differences is measurable: every 95% interval includes 0. The widest is `vector` on the reworded wording: 16 questions better, 14 worse, +0.029 (95% interval -0.100 to +0.154).
-
-- Missing answers: none. All 78 answer sentences are in the new chunks, checked before scoring (`python -m src.evals.retrieval_eval answers`).
-- The questions were written from the old chunks. `source_text` now reads them from a saved snapshot, so `check` and the reworded-question test still work.
-- Chunks are fuller on average, so a part of any gain could come from size, not from the cut points. No gain is measurable anyway.
-- The new chunks are cleaner for the reader and for the answer step, which step 6 measures.
-
-### Identical chunks stored once (step 3)
-
-Before this step, 183 rows held 166 different texts. The two car policies, the two home contents policies and a car and a home policy shared 16 texts word for word, and 2 more pairs differed only in the list mark (`•` or `·`). Now each text is stored once, with every place it comes from in a `sources` column ([spec](docs/specs/step3-duplicate-chunks.md)). The row keeps `doc_name` and `page_number` of the first source, in the order the PDFs are read. Search results and the `/ask` response list all sources.
-
-| | Before | After |
-| :--- | ---: | ---: |
-| Rows | 183 | 164 |
-| Rows with more than one source | 0 | 17 |
-
-The ingest reused the stored vectors, so the step made no embedding call.
-
-In the step 2b runs, a copy of an already retrieved text sat in the top 5 for 14 to 22 of the 53 `dev` questions, depending on method and wording (16 for `vector` on the original wording). Each copy took a place that another chunk could have had. The first correct rank changed for 5 to 9 questions per run.
-
-The following table shows nDCG@5 on 53 `dev` questions, before and after:
-
-| Method | Original wording | Reworded wording |
-| :--- | :--- | :--- |
-| `vector` | 0.713 to 0.723 | 0.650 to 0.660 |
-| `hybrid` | 0.713 to 0.723 | 0.650 to 0.660 |
-| `bm25` | 0.827 to 0.836 | 0.715 to 0.714 |
-| `hybrid_bm25` | 0.821 to 0.829 | 0.715 to 0.722 |
-
-None of the 8 differences is measurable: every 95% interval includes 0. The widest is `vector` on both wordings: 2 questions better, none worse, +0.010 (95% interval 0.000 to +0.027). The scorer counts only the first correct chunk, so removing a copy can't lower a score by itself.
-
-- Missing answers: none. All 78 answer sentences are in the new chunks, checked before scoring.
-- Near-copies stay: the same paragraph cut at different points in two policies. 41 pairs share at least half their 5-word runs, and 4 share 90% or more. Merging them would lose text. MMR or a reranker (step 5) can handle them later.
-
-Known flaw: a question about one policy can now be answered from a row whose first source is another policy. The text is the same and `sources` lists both, but the retrieval scorer doesn't check sources. Step 6 checks that an answer cites the question's policy.
 
 ### What changed since the pilot
 
@@ -299,12 +305,12 @@ The [pilot](docs/reports/step0-results.md) marked results by page and showed `hy
 
 - Some questions don't name the insurance, and policies give different amounts. Only the source policy's sentence counts. For example, `q064` and `q088` ask about the same theft limit, and the correct amount differs between two home policies.
 - The same sentence with a small difference in wording counts as wrong.
-- An AI assistant picked the answer sentences and checked most `test` questions. The `dev` questions aren't hand-checked.
+- An AI assistant picked the answer sentences and checked most `test` questions. The `dev` questions aren't hand-checked yet. To check them, run `python -m src.evals.retrieval_eval check --split dev`.
 - The questions come from the policy text, so real questions are probably harder. An AI assistant wrote the reworded questions, so they aren't real user questions either.
 - With 53 questions, only large differences are measurable.
 - Source chunks were picked with a fixed seed, evenly across the 5 PDFs, but without a minimum length. Some were page tails that answer nothing; 4 such questions were dropped.
 
-### Run it
+### Run the retrieval evaluation
 
 | Command | Does |
 | :--- | :--- |
@@ -316,6 +322,7 @@ The [pilot](docs/reports/step0-results.md) marked results by page and showed `hy
 | `python -m src.evals.retrieval_eval run --mode vector --wording reworded` | Scores with the reworded questions |
 | `python -m src.evals.retrieval_eval run --mode bm25` | Scores BM25, with no API call |
 | `python -m src.evals.retrieval_eval run --mode hybrid_bm25` | Scores `vector` plus BM25 |
+| `python -m src.evals.retrieval_eval run --mode hybrid_bm25_rerank` | Scores `hybrid_bm25` plus the reranker. Needs `pip install -r requirements-rerank.txt` (CPU `torch`). The first run downloads the model (2.2 GB) |
 
 Replace `RUN_ID` with the ID that an earlier run printed. `run` needs committed code.
 
@@ -328,7 +335,7 @@ Replace `RUN_ID` with the ID that an earlier run printed. `run` needs committed 
 | `vector` | 0.80 | 0.99 | 0.98 | 15,988 ms |
 | `hybrid` (RRF) | 0.80 | 0.97 | 0.96 | 13,678 ms |
 
-`gpt-5-mini` answered, `gemini-4-hydrogen` judged and `gpt-5-nano` wrote the questions. One question changes Recall@5 by 0.07, so the modes don't differ measurably. At `LLM_EFFORT=low` (now the default), `vector` took 7,542 ms per answer, with about 1,700 input and 550 output tokens. The `hybrid` re-run stopped with a 429 error: the Gemini judge hit its spending cap.
+`gpt-5-mini` answered, `gemini-4-hydrogen` judged and `gpt-5-nano` wrote the questions. One question changes Recall@5 by 0.07, so the modes don't differ measurably. At `LLM_EFFORT=low` (the default), `vector` took 7,542 ms per answer, with about 1,700 input and 550 output tokens. The `hybrid` re-run stopped with a 429 error: the Gemini judge hit its spending cap.
 
 Its flaws:
 
