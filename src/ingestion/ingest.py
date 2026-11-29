@@ -9,8 +9,10 @@ metadata, and embeddings in the `chunks` table (with a generated Norwegian
 
 Usage:
     python -m src.ingestion.ingest
+    python -m src.ingestion.ingest --contexts   # embed and index context + chunk text (step 7)
 """
 
+import argparse
 import re
 import time
 from bisect import bisect_right
@@ -18,6 +20,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 from google import genai
 from google.genai import types
+from src.ingestion.contexts import CONTEXTS_PATH, chunk_key, indexed_text, load_contexts
 from src.ingestion.db import get_conn, init_schema
 from src.ingestion.extract import document_pages
 from src.llm import EMBED_MODEL, EMBED_DIM
@@ -187,9 +190,12 @@ def merge_chunks(rows: list[tuple[str, int, int, str]]) -> list[tuple[str, int, 
 
 
 def current_vectors() -> dict[str, list[float]]:
-    """Return {content: embedding} for the rows now in the table. Empty if the table is empty or missing."""
+    """Return {content: embedding} for rows embedded from the content alone. Empty if the table is empty or missing.
+
+    Rows with a context are left out: their vector comes from context + content.
+    """
     with get_conn() as conn:
-        return {c: [float(x) for x in (v.to_list() if hasattr(v, "to_list") else v)] for c, v in conn.execute("SELECT content, embedding FROM chunks;").fetchall()}
+        return {c: [float(x) for x in (v.to_list() if hasattr(v, "to_list") else v)] for c, v in conn.execute("SELECT content, embedding FROM chunks WHERE context IS NULL OR context = '';").fetchall()}
 
 
 def vectors_for(texts: list[str], existing: dict[str, list[float]], embed, pause: float = BATCH_PAUSE) -> list[list[float]]:
@@ -204,8 +210,16 @@ def vectors_for(texts: list[str], existing: dict[str, list[float]], embed, pause
     return [existing[t] if t in existing else fresh[t] for t in texts]
 
 
-def ingest_policies(pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE, existing=None):
-    """Rebuild the chunks table. All embeddings are known before the table changes."""
+def ingest_policies(
+    pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE, existing=None, contexts: dict[str, str] | None = None
+):
+    """Rebuild the chunks table. All embeddings are known before the table changes.
+
+    With contexts ({chunk key: context}, see contexts.py) every chunk is embedded from
+    context + content, all texts in one pass, and the context is stored. Every chunk
+    needs a context then; otherwise nothing changes. Without contexts, chunks are
+    embedded from the content alone and stored with context NULL.
+    """
     embed = embed or embed_batch
     init_schema()
     pdfs = sorted(pdf_dir.glob("*.pdf"))
@@ -213,17 +227,30 @@ def ingest_policies(pdf_dir: Path = Path("data/policies"), embed=None, pause: fl
     all_rows = build_rows(pdfs)
     rows = merge_chunks(all_rows)
     print(f"{len(all_rows)} chunks, {len(rows)} after storing identical texts once")
-    vecs = vectors_for([r[3] for r in rows], current_vectors() if existing is None else existing, embed, pause)
+    if contexts is None:
+        ctxs: list[str | None] = [None] * len(rows)
+        have = current_vectors() if existing is None else existing
+    else:
+        ctxs = [contexts.get(chunk_key(r[3])) for r in rows]
+        missing = sum(not c for c in ctxs)
+        if missing:
+            raise SystemExit(f"{missing} of {len(rows)} chunks have no context. Run: python -m src.ingestion.contexts generate")
+        have = {}  # old vectors come from the content alone, so none can be reused
+    vecs = vectors_for([indexed_text(c, r[3]) for r, c in zip(rows, ctxs)], have, embed, pause)
     with get_conn() as conn, conn.transaction():
         conn.execute("TRUNCATE TABLE chunks RESTART IDENTITY;")
         with conn.cursor() as cur:
             cur.executemany(
-                "INSERT INTO chunks (doc_name, page_number, chunk_index, content, sources, embedding) VALUES (%s, %s, %s, %s, %s, %s)",
-                [(*r[:4], Jsonb(r[4]), v) for r, v in zip(rows, vecs)],
+                "INSERT INTO chunks (doc_name, page_number, chunk_index, content, sources, embedding, context) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                [(*r[:4], Jsonb(r[4]), v, c) for r, v, c in zip(rows, vecs, ctxs)],
             )
     for pdf in pdfs:
         print(f"Ingested {pdf.name}: {sum(r[0] == pdf.name for r in rows)} rows")
 
 
 if __name__ == "__main__":
-    ingest_policies()
+    parser = argparse.ArgumentParser(description="Rebuild the chunks table from the policy PDFs.")
+    parser.add_argument("--contexts", nargs="?", const=CONTEXTS_PATH, type=Path, metavar="FILE",
+                        help=f"embed context + chunk text, contexts read from FILE (default {CONTEXTS_PATH})")
+    args = parser.parse_args()
+    ingest_policies(contexts=load_contexts(args.contexts) if args.contexts else None)

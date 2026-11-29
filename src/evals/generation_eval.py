@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 
 from src.evals import retrieval_eval as rev
 from src.evals.retrieval_eval import append_jsonl, normalize, read_jsonl, sha256, write_jsonl
+from src.ingestion.contexts import context_in_use
 from src.generation.rag import PROMPT, RagAnswer, ask_detailed, build_prompt
 from src.llm import (
     EMBED_DIM,
@@ -419,6 +420,7 @@ def run(allow_dirty: bool = False) -> dict:
         "dirty": bool(changed),
         "method": MODE,
         "top_k": TOP_K,
+        "context": context_in_use(),
         "generator": {"provider": gen[0], "model": gen[1], "effort": resolve_effort("llm") or "default"},
         "judge": {"provider": resolve("judge")[0], "model": resolve("judge")[1], "effort": resolve_effort("judge") or "default"},
         "prompt_sha256": prompt_hash(),
