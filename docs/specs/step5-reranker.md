@@ -40,3 +40,22 @@ No API calls. Queries use cached embeddings. About 3 GB of disk for the model an
 1. Unit tests with a fake scorer: the method reorders the candidates by score, keeps the input order on ties, and returns no chunk that wasn't a candidate. The tests download no model and call no API.
 1. Both runs are logged, with comparisons, search times and the model revision.
 1. The README gets a section with the results and the time cost.
+
+## Second model: a lighter reranker
+
+Status: approved 2026-11-29.
+
+The first model takes about 20 seconds per question on this CPU, which is too slow for the API. This part tests whether a lighter model keeps the gain at a lower cost.
+
+- Model: `Alibaba-NLP/gte-multilingual-reranker-base`, multilingual (Norwegian included), Apache 2.0 license, 612 MB of weights. Pinned to revision `9ba3cad4568fc0c9299265c963d1eb11df23840d`.
+- At that revision, the model uses the `gte` architecture built into `transformers` 5.20.2, so it runs without `trust_remote_code`: no code from the model repository runs on the machine.
+- New search method `hybrid_bm25_rerank_gte`. Everything else matches `hybrid_bm25_rerank`: the `hybrid_bm25` top 20, inputs cut at 512 tokens, ties kept in `hybrid_bm25` order, no tuning.
+- Run on `dev` with both wordings: 2 runs. Each run is compared with `hybrid_bm25` (the baseline) and with `hybrid_bm25_rerank` (the first model).
+- Report nDCG@5, Hit@1, Hit@5 and MRR@20, the median and 95th percentile search time, and the model's measured size on disk.
+- If the lighter model is clearly worse than the first one, the README says so. The method isn't changed to close the gap.
+
+Acceptance criteria:
+
+1. The unit tests for the first model also cover the second, with a fake scorer. They load no model.
+1. Both runs are logged, with comparisons, search times and the model revision.
+1. The README score history and `docs/reports/retrieval-steps.md` show both models side by side.
