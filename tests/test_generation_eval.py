@@ -177,7 +177,9 @@ def test_run_logs_record_and_details(env, monkeypatch):
     monkeypatch.setattr(ge.rev, "save_chunk_snapshot", lambda h: env / f"{h}.jsonl")
     monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-mini" if role == "llm" else "gpt-5-nano"))
     monkeypatch.setattr(ge, "resolve_effort", lambda role: "low")
-    monkeypatch.setitem(__import__("sys").modules, "src.retrieval.bm25", SimpleNamespace(get_index=lambda: None))
+    import src.retrieval.bm25 as bm25
+
+    monkeypatch.setattr(bm25, "get_index", lambda: None)  # no database in CI
     rec = ge.run()
     assert calls == [("hybrid_bm25", 5, [0.1])] * 2
     assert rec["checks"]["refusal"] == {"passed": 2, "of": 2}
