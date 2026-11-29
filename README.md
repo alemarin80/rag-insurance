@@ -19,7 +19,7 @@ The top row is the pipeline. The blue row is the simulation and evaluation scrip
 
 ## Design choices
 
-- **Chunking:** 1,200-character windows with 200-character overlap, cut by character count, so a chunk can start or end mid-sentence.
+- **Chunking:** Sentences are added to a chunk until the next one would pass 1,200 characters. The next chunk starts with the last sentences of the previous one, up to 200 characters. A chunk can cross a page break and is cited by its first page. A sentence over 1,200 characters is cut by character count.
 - **Hybrid retrieval:** The vector side and the PostgreSQL keyword side each return 30 candidates. RRF scores each chunk as the sum of `1 / (60 + rank)` over both lists, and the top 5 go to the generator.
 - **Keyword query:** The keyword side uses `plainto_tsquery`, which requires every query word to match, after stemming and without stop words. On the retrieval questions it matched 2 of 53, so the ranking comes almost only from the vector side (see [Search methods](#search-methods)).
 - **No reranker:** The pipeline passes the top 5 chunks straight to the generator.
@@ -220,6 +220,77 @@ The following table shows scorer version 2 on 53 `dev` questions:
   - Against `vector` and `bm25` alone on the reworded wording, it's ahead too (+0.067 and +0.043), but neither difference is measurable.
 - Fusion found fewer extra answers than the different misses promised: `hybrid_bm25` still misses 9 reworded questions in the top 5, against 11 for each side alone.
 
+### Table-aware extraction (step 2a)
+
+The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. All 118 tables are now written as `Omfattes: ... Omfattes ikke: ...` ([spec](docs/specs/step2a-table-extraction.md)). The chunking didn't change: still 209 chunks.
+
+The following table shows nDCG@5 on 53 `dev` questions, before and after:
+
+| Method | Original wording | Reworded wording |
+| :--- | :--- | :--- |
+| `vector` | 0.726 to 0.699 | 0.662 to 0.622 |
+| `hybrid` | 0.737 to 0.710 | 0.662 to 0.622 |
+| `bm25` | 0.830 to 0.822 | 0.686 to 0.696 |
+| `hybrid_bm25` | 0.842 to 0.820 | 0.728 to 0.697 |
+
+None of the 8 differences is measurable: every 95% interval includes 0. Retrieval scoring can't show the gain, because the answer sentence was in the chunk before too, only next to items from the other column. The gain should show in the answers, which step 6 measures.
+
+### Sentence chunking (step 2b)
+
+Before this step, 136 of 209 chunks were cut at exactly 1,200 characters, often mid-word, and 21 were page tails under 300 characters. Now the pages of each PDF are joined and cut at sentence ends ([spec](docs/specs/step2b-sentence-chunking.md)). The size limit stays 1,200 characters.
+
+| | Before | After |
+| :--- | ---: | ---: |
+| Chunks | 209 | 183 |
+| Median size | 1,200 characters | 1,145 characters |
+| Smallest chunk | 18 characters | 310 characters |
+| Chunks under 300 characters | 21 | 0 |
+
+The following table shows nDCG@5 on 53 `dev` questions, before and after:
+
+| Method | Original wording | Reworded wording |
+| :--- | :--- | :--- |
+| `vector` | 0.699 to 0.713 | 0.622 to 0.650 |
+| `hybrid` | 0.710 to 0.713 | 0.622 to 0.650 |
+| `bm25` | 0.822 to 0.827 | 0.696 to 0.715 |
+| `hybrid_bm25` | 0.820 to 0.821 | 0.697 to 0.715 |
+
+None of the 8 differences is measurable: every 95% interval includes 0. The widest is `vector` on the reworded wording: 16 questions better, 14 worse, +0.029 (95% interval -0.100 to +0.154).
+
+- Missing answers: none. All 78 answer sentences are in the new chunks, checked before scoring (`python -m src.evals.retrieval_eval answers`).
+- The questions were written from the old chunks. `source_text` now reads them from a saved snapshot, so `check` and the reworded-question test still work.
+- Chunks are fuller on average, so a part of any gain could come from size, not from the cut points. No gain is measurable anyway.
+- The new chunks are cleaner for the reader and for the answer step, which step 6 measures.
+
+### Identical chunks stored once (step 3)
+
+Before this step, 183 rows held 166 different texts. The two car policies, the two home contents policies and a car and a home policy shared 16 texts word for word, and 2 more pairs differed only in the list mark (`•` or `·`). Now each text is stored once, with every place it comes from in a `sources` column ([spec](docs/specs/step3-duplicate-chunks.md)). The row keeps `doc_name` and `page_number` of the first source, in the order the PDFs are read. Search results and the `/ask` response list all sources.
+
+| | Before | After |
+| :--- | ---: | ---: |
+| Rows | 183 | 164 |
+| Rows with more than one source | 0 | 17 |
+
+The ingest reused the stored vectors, so the step made no embedding call.
+
+In the step 2b runs, a copy of an already retrieved text sat in the top 5 for 14 to 22 of the 53 `dev` questions, depending on method and wording (16 for `vector` on the original wording). Each copy took a place that another chunk could have had. The first correct rank changed for 5 to 9 questions per run.
+
+The following table shows nDCG@5 on 53 `dev` questions, before and after:
+
+| Method | Original wording | Reworded wording |
+| :--- | :--- | :--- |
+| `vector` | 0.713 to 0.723 | 0.650 to 0.660 |
+| `hybrid` | 0.713 to 0.723 | 0.650 to 0.660 |
+| `bm25` | 0.827 to 0.836 | 0.715 to 0.714 |
+| `hybrid_bm25` | 0.821 to 0.829 | 0.715 to 0.722 |
+
+None of the 8 differences is measurable: every 95% interval includes 0. The widest is `vector` on both wordings: 2 questions better, none worse, +0.010 (95% interval 0.000 to +0.027). The scorer counts only the first correct chunk, so removing a copy can't lower a score by itself.
+
+- Missing answers: none. All 78 answer sentences are in the new chunks, checked before scoring.
+- Near-copies stay: the same paragraph cut at different points in two policies. 41 pairs share at least half their 5-word runs, and 4 share 90% or more. Merging them would lose text. MMR or a reranker (step 5) can handle them later.
+
+Known flaw: a question about one policy can now be answered from a row whose first source is another policy. The text is the same and `sources` lists both, but the retrieval scorer doesn't check sources. Step 6 checks that an answer cites the question's policy.
+
 ### What changed since the pilot
 
 The [pilot](docs/reports/step0-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
@@ -239,6 +310,7 @@ The [pilot](docs/reports/step0-results.md) marked results by page and showed `hy
 | :--- | :--- |
 | `python -m src.evals.retrieval_eval generate` | Writes the question file, once (paid LLM calls). New questions need an `answer` field before scoring |
 | `python -m src.evals.retrieval_eval check` | Hand-checks the `test` questions |
+| `python -m src.evals.retrieval_eval answers` | Lists answer sentences that no chunk contains |
 | `python -m src.evals.retrieval_eval run --mode vector` | Scores `vector` on `dev` and logs the run |
 | `python -m src.evals.retrieval_eval run --mode hybrid --baseline RUN_ID` | Scores and compares with an earlier run |
 | `python -m src.evals.retrieval_eval run --mode vector --wording reworded` | Scores with the reworded questions |

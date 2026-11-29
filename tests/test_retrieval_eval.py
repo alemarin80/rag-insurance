@@ -24,6 +24,7 @@ def env(monkeypatch, tmp_path):
         ("RUNS_LOG", "runs.jsonl"),
         ("RUNS_DIR", "runs"),
         ("PDF_DIR", "pdfs"),
+        ("CHUNKS_DIR", "chunks"),
     ):
         monkeypatch.setattr(ev, name, tmp_path / file)
     llm = MagicMock(side_effect=lambda *a, **k: ev.Question(question=f"spm {llm.call_count}?"))
@@ -34,11 +35,14 @@ def env(monkeypatch, tmp_path):
         for i, text in ((1, "Her står  Svaret."), (2, "noe annet"))
     ]
     monkeypatch.setattr(ev, "load_chunks", lambda: CHUNKS)
+    monkeypatch.setattr(ev, "load_source_chunks", lambda: CHUNKS)
     monkeypatch.setattr(ev, "generate_structured", llm)
     monkeypatch.setattr(ev, "embed_query", embed)
     monkeypatch.setattr(ev, "search", MagicMock(return_value=found))
     monkeypatch.setattr(ev, "git_state", lambda: ("abc123", []))
-    return SimpleNamespace(llm=llm, embed=embed)
+    snapshot = MagicMock(side_effect=lambda h: ev.CHUNKS_DIR / f"{h}.jsonl")
+    monkeypatch.setattr(ev, "save_chunk_snapshot", snapshot)
+    return SimpleNamespace(llm=llm, embed=embed, snapshot=snapshot, chunks_dir=tmp_path / 'chunks')
 
 
 def make_questions(n=4, split="dev"):
@@ -216,7 +220,7 @@ def test_run_reworded_searches_with_the_reworded_text(env):
 
 def test_run_rejects_a_reworded_question_that_copies_the_source(env, monkeypatch):
     chunks = [dict(CHUNKS[0], content="egenandelen er 4 000 kroner"), *CHUNKS[1:]]
-    monkeypatch.setattr(ev, "load_chunks", lambda: chunks)
+    monkeypatch.setattr(ev, "load_source_chunks", lambda: chunks)
     rows = make_questions()
     rows[0]["reworded"] = "er egenandelen er 4 000 nå?"
     ev.write_jsonl(ev.QUESTIONS_PATH, rows)
@@ -242,3 +246,41 @@ def test_run_hybrid_bm25_logs_both_settings(env, monkeypatch):
     assert env.embed.call_count == 4
     assert record["bm25"] == ev.bm25.SETTINGS
     assert record["rrf"] == {"k": 60, "candidates": 30}
+
+
+def test_run_points_to_the_chunk_snapshot(env):
+    make_questions()
+    record = ev.run("vector")
+    env.snapshot.assert_called_once_with(record["chunks_sha256"])
+    assert record["chunks_file"].endswith(f"{record['chunks_sha256']}.jsonl")
+
+
+def test_source_text_comes_from_the_snapshot_not_the_table(env, monkeypatch):
+    monkeypatch.undo()  # use the real loader; the fixture's paths are put back below
+    monkeypatch.setattr(ev, "CHUNKS_DIR", env.chunks_dir)
+    monkeypatch.setattr(ev, "load_chunks", lambda: [dict(CHUNKS[0], content="ny tekst")])
+    ev.write_jsonl(env.chunks_dir / f"{ev.SOURCE_SNAPSHOT}.jsonl", [dict(CHUNKS[0], content="gammel tekst")])
+    pages = ev.group_by_page(ev.load_source_chunks())
+    question = {"gold_pages": ["doc0.pdf#p1"], "source_chunk": 0}
+    assert ev.source_text(question, pages) == "gammel tekst"
+
+
+def test_missing_answers_lists_answers_no_chunk_contains():
+    questions = [
+        {"id": "q1", "split": "dev", "answer": "står  svaret"},
+        {"id": "q2", "split": "dev", "answer": "finnes ikke"},
+    ]
+    chunks = [{"content": "Her Står svaret her"}]
+    assert [q["id"] for q in ev.missing_answers(questions, chunks)] == ["q2"]
+
+
+def test_run_logs_the_chunking_setting(env):
+    make_questions()
+    record = ev.run("vector")
+    assert record["chunking"]["method"] == "sentences-1200-200"
+
+
+def test_run_logs_the_dedup_setting(env):
+    make_questions()
+    record = ev.run("vector")
+    assert record["dedup"] == "identical-text-1"

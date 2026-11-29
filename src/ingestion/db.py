@@ -70,6 +70,8 @@ def init_schema():
             ADD COLUMN IF NOT EXISTS retrieval_hit BOOLEAN,
             ADD COLUMN IF NOT EXISTS input_tokens INT,
             ADD COLUMN IF NOT EXISTS output_tokens INT;
+        ALTER TABLE chunks
+            ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]';
         -- Existing user_feedback rows count as real.
         ALTER TABLE user_feedback
             ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'real'

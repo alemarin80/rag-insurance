@@ -27,7 +27,7 @@ def tokenize(texts: list[str]) -> list[list[str]]:
 
 
 def build_index(rows: list[tuple]) -> tuple[bm25s.BM25, list[tuple]]:
-    """Index rows of (id, doc_name, page_number, content)."""
+    """Index rows of (id, doc_name, page_number, content), optionally followed by sources."""
     retriever = bm25s.BM25(**SETTINGS)
     retriever.index(tokenize([r[3] for r in rows]), show_progress=False)
     return retriever, rows
@@ -38,18 +38,18 @@ def get_index() -> tuple[bm25s.BM25, list[tuple]]:
     if _index is None:
         with get_conn() as conn:
             rows = conn.execute(
-                "SELECT id, doc_name, page_number, content FROM chunks ORDER BY id;"
+                "SELECT id, doc_name, page_number, content, sources FROM chunks ORDER BY id;"
             ).fetchall()
         _index = build_index(rows)
     return _index
 
 
 def bm25_search(query: str, top_k: int = 5, index: tuple[bm25s.BM25, list[tuple]] | None = None) -> list[tuple]:
-    """Return up to top_k rows of (id, doc_name, page_number, content, score) with a score above 0."""
+    """Return up to top_k rows of (id, doc_name, page_number, content, score[, sources]) with a score above 0."""
     retriever, rows = index or get_index()
     words = tokenize([query])[0]
     if not words:
         return []
     scores = retriever.get_scores(words)
     ranked = sorted(range(len(rows)), key=lambda i: (-scores[i], rows[i][0]))
-    return [(*rows[i], float(scores[i])) for i in ranked[:top_k] if scores[i] > 0]
+    return [(*rows[i][:4], float(scores[i]), *rows[i][4:]) for i in ranked[:top_k] if scores[i] > 0]

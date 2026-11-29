@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from src.ingestion.db import get_conn, init_schema
 from src.generation.rag import ask, Citation
+from src.retrieval.search import RetrievedChunk
 
 
 @asynccontextmanager
@@ -32,11 +33,29 @@ class AskRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
 
 
+class Source(BaseModel):
+    doc_name: str
+    page_number: int
+
+
+class ChunkOut(BaseModel):
+    """A retrieved chunk. `sources` lists every page that has its text."""
+
+    doc_name: str
+    page_number: int
+    sources: list[Source]
+
+    @classmethod
+    def from_chunk(cls, c: RetrievedChunk) -> "ChunkOut":
+        return cls(doc_name=c.doc_name, page_number=c.page_number, sources=c.sources)
+
+
 class AskResponse(BaseModel):
     is_covered_in_context: bool
     answer: str
     citations: list[Citation]
     latency_ms: int
+    chunks: list[ChunkOut] = []
 
 
 class FeedbackRequest(BaseModel):
@@ -60,12 +79,13 @@ def health():
 @app.post("/ask", response_model=AskResponse)
 def ask_endpoint(req: AskRequest):
     """Answer an insurance policy question with grounded citations."""
-    ans, _, ms = ask(req.question, mode=req.mode, top_k=req.top_k)
+    ans, chunks, ms = ask(req.question, mode=req.mode, top_k=req.top_k)
     return AskResponse(
         is_covered_in_context=ans.is_covered_in_context,
         answer=ans.answer,
         citations=ans.citations,
         latency_ms=ms,
+        chunks=[ChunkOut.from_chunk(c) for c in chunks],
     )
 
 
