@@ -92,10 +92,14 @@ def _hybrid_bm25(query: str, q_vec: list[float], top_k: int) -> list[RetrievedCh
 def get_reranker(mode: str = "hybrid_bm25_rerank"):
     """Load the cross-encoder of a rerank mode once per process. torch is imported here, not at module level."""
     if mode not in _rerankers:
+        import torch
         from sentence_transformers import CrossEncoder
 
         model, revision = RERANK_MODELS[mode]
-        _rerankers[mode] = CrossEncoder(model, revision=revision, max_length=RERANK_MAX_LENGTH, device="cpu")
+        # float32 for every model: gte's config asks for float16, which is several times slower on a CPU.
+        _rerankers[mode] = CrossEncoder(
+            model, revision=revision, max_length=RERANK_MAX_LENGTH, device="cpu", model_kwargs={"dtype": torch.float32}
+        )
     return _rerankers[mode]
 
 
@@ -117,6 +121,7 @@ def rerank_info(mode: str = "hybrid_bm25_rerank") -> dict:
         "model": model,
         "revision": snapshot.name,
         "max_length": RERANK_MAX_LENGTH,
+        "dtype": "float32",
         "candidates": RERANK_CANDIDATES,
         "sentence-transformers": version("sentence-transformers"),
         "torch": version("torch"),
