@@ -11,18 +11,20 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Best search method:** `hybrid_bm25_rerank`: vector search plus BM25 word search, merged with Reciprocal Rank Fusion (RRF), then reordered by a cross-encoder reranker. On the reworded questions it scores nDCG@5 0.829, against 0.722 without the reranker.
 - **Measurable gains:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4).
 - **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
-- **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably. Their gain should show in the answers, which [step 6](docs/plan.md) measures.
+- **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably.
+- **Answers (step 6):** you graded 19 of 20 answers correct by hand, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and all 4 disagreements were the judge being wrong. See [Answer evaluation](#answer-evaluation-step-6).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
 
 ## Architecture
 
-The pipeline has five parts:
+The pipeline has six parts:
 
 - **Storage and retrieval** (`src/ingestion/`, `src/retrieval/`): PostgreSQL 16 with `pgvector` stores 768-dimension `gemini-embedding-2-preview` embeddings in an HNSW (Hierarchical Navigable Small World) index. A GIN (Generalized Inverted Index) over `to_tsvector('norwegian', ...)` provides PostgreSQL keyword search. `hybrid` merges the vector and keyword result lists with Reciprocal Rank Fusion (RRF). BM25 (`src/retrieval/bm25.py`) is a separate word search in memory. Only the retrieval evaluation uses it.
 - **Grounded generation** (`src/generation/rag.py`): `ask()` retrieves the top chunks, then the configured LLM returns a Pydantic-validated answer with `[doc_name, page_number, quote]` citations. It refuses when the retrieved excerpts don't answer the question.
 - **Retrieval evaluation** (`src/evals/retrieval_eval.py`): Scores each search method on the committed questions in `data/retrieval_eval.jsonl`, with no LLM call. Every run is logged to `results/retrieval_runs.jsonl`, and its per-question rankings to `results/runs/`. See [Retrieval improvement](#retrieval-improvement).
+- **Answer evaluation** (`src/evals/generation_eval.py`): Answers 20 committed questions (`data/generation_eval.jsonl`), checks each answer's citations in code, and compares an LLM judge with human grades (`data/generation_grades.jsonl`). See [Answer evaluation](#answer-evaluation-step-6).
 - **Old end-to-end evaluation** (`src/evals/run_eval.py`): A question simulator generates a fixed Norwegian question set in `data/eval_set.json`. The set covers exact clause lookups, informal customer scenarios, exclusion edge cases, and unanswerable trap questions. An LLM judge scores faithfulness and relevance, and every run is logged to the `eval_logs` table. A second script, `src/evals/simulate_users.py` (`python -m src.evals.simulate_users`), plays three simulated policyholders in two-turn conversations through `ask()` and logs their ratings to `user_feedback`.
 - **API and feedback** (`src/api/app.py`): A FastAPI service with `/health`, `/ask`, and `/feedback`. `/feedback` stores thumbs-up or thumbs-down ratings in the `user_feedback` table. The `source` column marks each row as `real` (from the API) or `simulated` (from `simulate_users`).
 
@@ -112,7 +114,7 @@ What the history shows:
 - The lighter reranker keeps none of the gain. Against bge it is -0.077 on the reworded wording (95% interval -0.151 to -0.004, measurably worse) and -0.055 on the original (-0.126 to +0.015, no measurable difference). It takes a median of about 7 seconds per question, against 18 to 20 seconds for bge, and is still far slower than the 10 ms without a reranker.
 - The chunk changes (steps 2a, 2b and 3) leave the scores about where they started. From the starting chunks to step 3, no method changed measurably on either wording. The mean change is between -0.014 and +0.028.
 - Under the flat means, single questions move both ways. For example, `vector` on the reworded wording got better on 12 questions and worse on 16 from the starting chunks to step 3.
-- Retrieval scoring can't show what the chunk changes were for. Tables that keep covered and excluded items apart, and chunks that end at sentence ends, should help the answers. Step 6 measures answers.
+- Retrieval scoring can't show what the chunk changes were for. Tables that keep covered and excluded items apart, and chunks that end at sentence ends, should help the answers. Step 6 scores answers only on the final chunks, so it can't show that gain either.
 - With 53 questions, a mean nDCG@5 difference must be about 0.07 to 0.1 to be measurable.
 
 ### Search methods compared (starting chunks)
@@ -172,9 +174,75 @@ The [pilot](docs/reports/step0-results.md) marked results by page and showed `hy
 
 Replace `RUN_ID` with the ID that an earlier run printed. `run` needs committed code.
 
+## Answer evaluation (step 6)
+
+Step 6 ([spec](docs/specs/step6-generation-eval.md)) scores the answers the API would give, not only the search. It sets a baseline: the prompt, the generator and `top_k` are unchanged.
+
+- **Questions:** 20 in `data/generation_eval.jsonl`. 15 come from `dev`, 5 per type, drawn with seed 42, and each has its answer sentence. 5 are trap questions that no policy answers.
+- **Pipeline:** `ask_detailed()` with `hybrid_bm25` and the top 5 chunks. `gpt-5-mini` answers at `LLM_EFFORT=low`. Queries use the saved embeddings.
+- **Grades:** one person graded each answer `correct`, `partly` or `wrong`, by one rule: does the user get the fact in the answer sentence? `gpt-5-nano` graded the same answers as a judge, given the answer sentence as reference.
+
+### Results
+
+Run `20261129T124719788918Z-generation`, checks version 2:
+
+| Check | Passed | What it tests |
+| :--- | ---: | :--- |
+| Refusal | 19 / 20 | Traps refused, answerable questions answered |
+| Context recall | 14 / 15 | The answer sentence is in the 5 chunks |
+| Right policy | 13 / 15 | At least one citation from a policy that contains the answer sentence |
+| Quote is real | 13 / 15 | Each quote is in a chunk ("..." allowed between parts) |
+| Page is real | 13 / 15 | Each cited page belongs to a chunk |
+| Cites the answer | 13 / 15 | A citation points to the chunk with the answer sentence |
+
+| Grader | Correct | Partly | Wrong | Cost |
+| :--- | ---: | ---: | ---: | ---: |
+| Human | 19 | 0 | 1 | |
+| Judge (`gpt-5-nano`) | 15 | 1 | 4 | $0.011 |
+
+- All 5 traps were refused, including the two whose key words appear in a policy (`t02` dog dental care, `t03` electric scooter).
+- The one wrong answer, `q046`, is a search miss: point 5.3 wasn't in the 5 chunks, so the generator refused. It failed every check.
+- Most failed checks come from two answers. In `q031` the generator wrote `fremtind_bil_ansvar.pdf | side 2` as the document name: it copied the chunk header from the prompt. In `q029` it cited 12 passages and shortened some quotes beyond what the check accepts. Both answers were still correct.
+- 6 of 15 answers also cite a policy that doesn't contain the answer sentence, usually `fremtind_reise.pdf` next to the right one. This is extra citing, not a wrong answer.
+- Cost and time: $0.032 for 20 answers, about 2,000 input and 550 output tokens each, and a median of 5.0 seconds per answer (95th percentile 11.5 s).
+
+### The judge against the human grades
+
+The judge agreed on 16 of 20 answers (80%). In all 4 disagreements the human graded `correct` and the judge was stricter:
+
+- `q092` and `q083`: the answer sentence is an item in a list under "Dekkes ikke" (not covered). The judge sees only the sentence, not the heading, so it read the item as covered and graded the right answer `wrong`.
+- `q088` and `q029`: the answer adds limits from the policy that the single reference sentence doesn't mention. The judge called them unsupported.
+
+So the judge isn't trusted yet. It needs the chunk around the answer sentence, not the sentence alone. Fix that before it replaces human grades.
+
+### Change after the first run
+
+The first version of two checks was too strict: right policy passed 4 of 15 and quote is real 10 of 15. In 8 of the 15 questions the answer sentence is in more than one policy, and the generator shortens quotes with "...". Checks version 2 accepts any policy that contains the answer sentence, and quotes whose parts appear in order. `recheck` recomputed the saved answers with no new API calls.
+
+### Known flaws
+
+- 20 answers show only large differences. These numbers are a baseline, not a comparison.
+- One person graded, and nobody checked the grades.
+- The 15 questions come from the `dev` set used to tune search, so they favour today's search.
+- Most questions don't name a policy, so "right policy" can't tell whether a question meant a specific one.
+
+### Run the answer evaluation
+
+| Command | Does |
+| :--- | :--- |
+| `python -m src.evals.generation_eval embed` | Embeds questions with no saved embedding (Gemini) |
+| `python -m src.evals.generation_eval run --dry-run` | Shows the number of calls and a cost estimate, calls nothing |
+| `python -m src.evals.generation_eval run` | Answers the 20 questions and runs the checks (paid generator calls) |
+| `python -m src.evals.generation_eval recheck` | Recomputes the checks of a saved run, no API call |
+| `python -m src.evals.generation_eval grade` | Grades the answers by hand. You can stop and resume |
+| `python -m src.evals.generation_eval judge` | Grades the answers with the judge LLM (paid) |
+| `python -m src.evals.generation_eval report` | Shows the checks, grades and judge agreement |
+
+`grade`, `judge`, `report` and `recheck` take `--run RUN_ID` and default to the latest run. Set `JUDGE_PROVIDER` and `JUDGE_MODEL` to a different model than the generator.
+
 ## Old end-to-end evaluation
 
-`python -m src.evals.run_eval` scores whole answers, not search alone. A simulator LLM wrote 18 questions in `data/eval_set.json`: 15 from randomly drawn chunks and 3 trap questions that the policies don't answer. For each retrieval mode, the generator answers from the top 5 chunks, and a judge LLM scores faithfulness and relevance. Results, latency and tokens go to the `eval_logs` table. Step 6 of the [plan](docs/plan.md) replaces it.
+`python -m src.evals.run_eval` scores whole answers, not search alone. A simulator LLM wrote 18 questions in `data/eval_set.json`: 15 from randomly drawn chunks and 3 trap questions that the policies don't answer. For each retrieval mode, the generator answers from the top 5 chunks, and a judge LLM scores faithfulness and relevance. Results, latency and tokens go to the `eval_logs` table. [Answer evaluation](#answer-evaluation-step-6) replaces it.
 
 | Mode | Recall@5 | Faithfulness | Relevance | Average latency |
 | :--- | :---: | :---: | :---: | :---: |
@@ -188,7 +256,7 @@ Its flaws:
 - The chunks are drawn with `ORDER BY RANDOM()`: no seed, larger PDFs get more questions, and a page tail of a few characters can be drawn. The retrieval evaluation doesn't use this draw.
 - Recall@5 counts only the exact source page, the flaw that scorer version 2 fixed.
 - 15 answerable questions measure only very large differences.
-- The judge has no reference answer, and its scores aren't checked against human grades.
+- The judge has no reference answer, and its scores aren't checked against human grades. Step 6 fixes both.
 
 ## Quickstart
 
