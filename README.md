@@ -262,6 +262,35 @@ None of the 8 differences is measurable: every 95% interval includes 0. The wide
 - Chunks are fuller on average, so a part of any gain could come from size, not from the cut points. No gain is measurable anyway.
 - The new chunks are cleaner for the reader and for the answer step, which step 6 measures.
 
+### Identical chunks stored once (step 3)
+
+Before this step, 183 rows held 166 different texts. The two car policies, the two home contents policies and a car and a home policy shared 16 texts word for word, and 2 more pairs differed only in the list mark (`•` or `·`). Now each text is stored once, with every place it comes from in a `sources` column ([spec](docs/specs/step3-duplicate-chunks.md)). The row keeps `doc_name` and `page_number` of the first source, in the order the PDFs are read. Search results and the `/ask` response list all sources.
+
+| | Before | After |
+| :--- | ---: | ---: |
+| Rows | 183 | 164 |
+| Rows with more than one source | 0 | 17 |
+
+The ingest reused the stored vectors, so the step made no embedding call.
+
+In the step 2b runs, a copy of an already retrieved text sat in the top 5 for 14 to 22 of the 53 `dev` questions, depending on method and wording (16 for `vector` on the original wording). Each copy took a place that another chunk could have had. The first correct rank changed for 5 to 9 questions per run.
+
+The following table shows nDCG@5 on 53 `dev` questions, before and after:
+
+| Method | Original wording | Reworded wording |
+| :--- | :--- | :--- |
+| `vector` | 0.713 to 0.723 | 0.650 to 0.660 |
+| `hybrid` | 0.713 to 0.723 | 0.650 to 0.660 |
+| `bm25` | 0.827 to 0.836 | 0.715 to 0.714 |
+| `hybrid_bm25` | 0.821 to 0.829 | 0.715 to 0.722 |
+
+None of the 8 differences is measurable: every 95% interval includes 0. The widest is `vector` on both wordings: 2 questions better, none worse, +0.010 (95% interval 0.000 to +0.027). The scorer counts only the first correct chunk, so removing a copy can't lower a score by itself.
+
+- Missing answers: none. All 78 answer sentences are in the new chunks, checked before scoring.
+- Near-copies stay: the same paragraph cut at different points in two policies. 41 pairs share at least half their 5-word runs, and 4 share 90% or more. Merging them would lose text. MMR or a reranker (step 5) can handle them later.
+
+Known flaw: a question about one policy can now be answered from a row whose first source is another policy. The text is the same and `sources` lists both, but the retrieval scorer doesn't check sources. Step 6 checks that an answer cites the question's policy.
+
 ### What changed since the pilot
 
 The [pilot](docs/reports/step0-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
