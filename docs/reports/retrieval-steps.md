@@ -77,21 +77,24 @@ Known flaw: a question about one policy can now be answered from a row whose fir
 
 ## Reranker (step 5)
 
-The `hybrid_bm25` top 20 is reordered by the cross-encoder `BAAI/bge-reranker-v2-m3` (revision `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`), with inputs cut at 512 tokens ([spec](../specs/step5-reranker.md)). Ties keep the `hybrid_bm25` order. It runs locally on an 8-core CPU with no GPU, using `sentence-transformers` 6.3.0 and `torch` 2.14.1+cpu from `requirements-rerank.txt`. CI doesn't install that file: the tests use a fake scorer.
+The `hybrid_bm25` top 20 is reordered by a cross-encoder, with inputs cut at 512 tokens. Two models run, both in float32: `BAAI/bge-reranker-v2-m3` (`hybrid_bm25_rerank`, revision `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`, 2.2 GB on disk) and `Alibaba-NLP/gte-multilingual-reranker-base` (`hybrid_bm25_rerank_gte`, revision `9ba3cad4568fc0c9299265c963d1eb11df23840d`, 600 MB on disk, loaded without `trust_remote_code`) ([spec](../specs/step5-reranker.md)). Ties keep the `hybrid_bm25` order. It runs locally on an 8-core CPU with no GPU, using `sentence-transformers` 6.3.0 and `torch` 2.14.1+cpu from `requirements-rerank.txt`. CI doesn't install that file: the tests use a fake scorer.
 
 The following table shows the metrics on 53 `dev` questions on the step 3 chunks, before and after:
 
-| Metric | Original wording | Reworded wording |
-| :--- | :--- | :--- |
-| nDCG@5 | 0.829 to 0.884 | 0.722 to 0.829 |
-| Hit@1 | 0.755 to 0.774 | 0.642 to 0.679 |
-| Hit@5 | 0.887 to 0.981 | 0.793 to 0.943 |
-| MRR@20 | 0.821 to 0.854 | 0.720 to 0.795 |
-| Hit@20 | 1.000 to 1.000 | 0.981 to 0.981 |
+| Metric | Original: `hybrid_bm25` | bge | gte | Reworded: `hybrid_bm25` | bge | gte |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nDCG@5 | 0.829 | 0.884 | 0.828 | 0.722 | 0.829 | 0.752 |
+| Hit@1 | 0.755 | 0.774 | 0.698 | 0.642 | 0.679 | 0.566 |
+| Hit@5 | 0.887 | 0.981 | 0.943 | 0.793 | 0.943 | 0.906 |
+| MRR@20 | 0.821 | 0.854 | 0.798 | 0.720 | 0.795 | 0.710 |
+| Hit@20 | 1.000 | 1.000 | 1.000 | 0.981 | 0.981 | 0.981 |
 
 - Reworded wording: 12 questions better, 3 worse, nDCG@5 +0.107 (95% interval +0.029 to +0.189). This is a measurable gain.
 - Original wording: 8 better, 5 worse, +0.055 (95% interval -0.014 to +0.131). No measurable difference. The copied words already help BM25 on this wording, so there is less to gain.
-- Most of the gain is in the top 5: Hit@5 rises by 0.09 to 0.15, Hit@1 only by 0.02 to 0.04.
+- Most of the bge gain is in the top 5: Hit@5 rises by 0.09 to 0.15, Hit@1 only by 0.02 to 0.04.
+- gte against `hybrid_bm25`, reworded wording: 13 better, 14 worse, nDCG@5 +0.030 (95% interval -0.076 to +0.139). No measurable difference. Original wording: 9 better, 13 worse, 0.000 (-0.099 to +0.104). No measurable difference.
+- gte against bge, reworded wording: 7 better, 17 worse, -0.077 (95% interval -0.151 to -0.004). bge is measurably better. Original wording: 6 better, 12 worse, -0.055 (-0.126 to +0.015). No measurable difference.
+- gte Hit@1 is below `hybrid_bm25` on both wordings. It raises Hit@5 by 0.05 to 0.11, less than bge does.
 
 The following table shows the search time per question:
 
@@ -101,10 +104,12 @@ The following table shows the search time per question:
 | `hybrid_bm25` | Reworded | 9.8 ms | 10.8 ms |
 | `hybrid_bm25_rerank` | Original | 20,472 ms | 24,853 ms |
 | `hybrid_bm25_rerank` | Reworded | 17,882 ms | 20,057 ms |
+| `hybrid_bm25_rerank_gte` | Original | 6,935 ms | 16,284 ms |
+| `hybrid_bm25_rerank_gte` | Reworded | 7,153 ms | 8,731 ms |
 
 Known flaws:
 
-- About 20 seconds per question on this CPU is too slow for the API. A GPU or a smaller reranker would be needed.
+- About 20 seconds per question for bge on this CPU is too slow for the API. gte takes about 7 seconds and loses the gain. The 95th percentile of gte on the original wording (16 seconds) comes from a few questions that took 14 to 20 seconds. The cause is unknown.
 - Only nDCG@5 has a bootstrap interval. The other metrics have none.
-- The model takes 2.2 GB of disk in the Hugging Face cache, and `torch` about 0.75 GB in the virtual environment.
+- The models take 2.2 GB (bge) and 600 MB (gte) of disk in the Hugging Face cache, and `torch` about 0.75 GB in the virtual environment.
 - With 53 questions, only large differences are measurable.

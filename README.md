@@ -10,7 +10,7 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 
 - **Best search method:** `hybrid_bm25_rerank`: vector search plus BM25 word search, merged with Reciprocal Rank Fusion (RRF), then reordered by a cross-encoder reranker. On the reworded questions it scores nDCG@5 0.829, against 0.722 without the reranker.
 - **Measurable gains:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4).
-- **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. The API doesn't use it.
+- **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
 - **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably. Their gain should show in the answers, which [step 6](docs/plan.md) measures.
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
@@ -53,6 +53,7 @@ The project has two different word searches. BM25 doesn't use the PostgreSQL key
 | `bm25` | BM25 in memory (`src/retrieval/bm25.py`). Every chunk gets a score for each question word it contains, weighted by how rare the word is | `--mode bm25` only |
 | `hybrid_bm25` | `vector` plus `bm25`, merged with RRF: the top 30 chunks of each side, scored `1 / (60 + rank)` per side | `--mode hybrid_bm25` only |
 | `hybrid_bm25_rerank` | The `hybrid_bm25` top 20, reordered by the cross-encoder `BAAI/bge-reranker-v2-m3`, which reads the question and each chunk together | `--mode hybrid_bm25_rerank` only |
+| `hybrid_bm25_rerank_gte` | The same, with the lighter cross-encoder `Alibaba-NLP/gte-multilingual-reranker-base` (600 MB, against 2.2 GB) | `--mode hybrid_bm25_rerank_gte` only |
 
 The PostgreSQL keyword search matches almost nothing: 2 of the 53 `dev` questions in the original wording, and 1 in the reworded wording. `hybrid` is therefore close to `vector` alone. It stays as the baseline for `hybrid_bm25` (step 4), which uses BM25 instead.
 
@@ -96,14 +97,19 @@ Original wording (questions that often copy the policy text, which favors word s
 
 Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](docs/specs/step5-reranker.md)). It only reorders the top 20, so Hit@20 can't change:
 
-| Wording | `hybrid_bm25` | `hybrid_bm25_rerank` | Difference (95% interval) | Verdict |
-| :--- | ---: | ---: | :--- | :--- |
-| Reworded | 0.722 | 0.829 | +0.107 (+0.029 to +0.189) | Measurable gain |
-| Original | 0.829 | 0.884 | +0.055 (-0.014 to +0.131) | No measurable difference |
+| Wording | `hybrid_bm25` | Reranker | nDCG@5 | Difference vs `hybrid_bm25` (95% interval) | Verdict |
+| :--- | ---: | :--- | ---: | :--- | :--- |
+| Reworded | 0.722 | `hybrid_bm25_rerank` (bge) | 0.829 | +0.107 (+0.029 to +0.189) | Measurable gain |
+| Reworded | 0.722 | `hybrid_bm25_rerank_gte` | 0.752 | +0.030 (-0.076 to +0.139) | No measurable difference |
+| Original | 0.829 | `hybrid_bm25_rerank` (bge) | 0.884 | +0.055 (-0.014 to +0.131) | No measurable difference |
+| Original | 0.829 | `hybrid_bm25_rerank_gte` | 0.828 | 0.000 (-0.099 to +0.104) | No measurable difference |
+
+Both models run in float32 on the CPU. The lighter model, `hybrid_bm25_rerank_gte`, was added to cut the time per question.
 
 What the history shows:
 
 - The choice of search method matters most. The reranker is the largest gain, and the only one measurable on the reworded wording. `hybrid_bm25` against `hybrid` is measurable on the original wording: +0.105 (95% interval +0.036 to +0.178). On the reworded wording it's +0.067, which isn't measurable.
+- The lighter reranker keeps none of the gain. Against bge it is -0.077 on the reworded wording (95% interval -0.151 to -0.004, measurably worse) and -0.055 on the original (-0.126 to +0.015, no measurable difference). It takes a median of about 7 seconds per question, against 18 to 20 seconds for bge, and is still far slower than the 10 ms without a reranker.
 - The chunk changes (steps 2a, 2b and 3) leave the scores about where they started. From the starting chunks to step 3, no method changed measurably on either wording. The mean change is between -0.014 and +0.028.
 - Under the flat means, single questions move both ways. For example, `vector` on the reworded wording got better on 12 questions and worse on 16 from the starting chunks to step 3.
 - Retrieval scoring can't show what the chunk changes were for. Tables that keep covered and excluded items apart, and chunks that end at sentence ends, should help the answers. Step 6 measures answers.
@@ -162,6 +168,7 @@ The [pilot](docs/reports/step0-results.md) marked results by page and showed `hy
 | `python -m src.evals.retrieval_eval run --mode bm25` | Scores BM25, with no API call |
 | `python -m src.evals.retrieval_eval run --mode hybrid_bm25` | Scores `vector` plus BM25 |
 | `python -m src.evals.retrieval_eval run --mode hybrid_bm25_rerank` | Scores `hybrid_bm25` plus the reranker. Needs `pip install -r requirements-rerank.txt` (CPU `torch`). The first run downloads the model (2.2 GB) |
+| `python -m src.evals.retrieval_eval run --mode hybrid_bm25_rerank_gte` | Scores `hybrid_bm25` plus the lighter reranker. Same install. The first run downloads the model (600 MB) |
 
 Replace `RUN_ID` with the ID that an earlier run printed. `run` needs committed code.
 
