@@ -10,6 +10,7 @@ Usage:
     python -m src.ingestion.ingest
 """
 
+import re
 from pathlib import Path
 import fitz  # PyMuPDF
 from google import genai
@@ -31,6 +32,46 @@ def chunk_text(text: str) -> list[str]:
         chunks.append(text[start:end])
         start += CHUNK_SIZE - CHUNK_OVERLAP
     return chunks
+
+# Sentence splitting, from an audit of the 5 policy PDFs (docs/specs/step2-sentence-chunking.md).
+ABBREVIATIONS = {"jf", "nr", "pkt", "iht", "fal", "eks", "ca"}
+_END = re.compile(r"(?<=[.!?])\s+")
+_BULLET = re.compile(r"\s+(?=[•·]\s+[A-ZÆØÅ0-9])")
+_ORDINAL = re.compile(r"\d+\.")  # "16. juni", "36. svangerskapsuke"
+_DATE = re.compile(r"\d{2}\.\d{2}\.")  # "01.01. 2025"
+
+
+def _keeps_together(before: str, after: str) -> bool:
+    """True if a period followed by space doesn't end a sentence."""
+    tokens = before.split()
+    token = tokens[-1] if tokens else ""
+    word = token.lstrip("(").rstrip(".").lower()
+    if word in ABBREVIATIONS:
+        return True
+    following = after.split()[0] if after.split() else ""
+    if _ORDINAL.fullmatch(token):
+        if following[:1].islower():
+            return True
+        # A heading number right after a sentence end: "eierskiftet. 2. Hvor gjelder"
+        if len(tokens) < 2 or tokens[-2].endswith((".", "!", "?")):
+            return True
+    return bool(_DATE.fullmatch(token) and re.fullmatch(r"\d{4}\W*", following))
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split collapsed policy text into sentences and list items."""
+    cuts = {m.start(): m.end() for m in _BULLET.finditer(text)}
+    for m in _END.finditer(text):
+        if not _keeps_together(text[: m.start()], text[m.end():]):
+            cuts[m.start()] = m.end()
+    parts, start = [], 0
+    for begin in sorted(cuts):
+        if begin >= start:
+            parts.append(text[start:begin])
+            start = cuts[begin]
+    parts.append(text[start:])
+    return [p for p in parts if p.strip()]
+
 
 def embed_batch(texts: list[str]) -> list[list[float]]:
     res = client.models.embed_content(
