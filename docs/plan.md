@@ -11,7 +11,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 3 | Identical chunks stored once, with every source page ([spec](specs/step3-duplicate-chunks.md)). Done: 164 rows from 183, no embedding calls, no measurable change in retrieval | No |
 | 4 | Hybrid with Reciprocal Rank Fusion (BM25 and dense) ([spec](specs/step4-hybrid-bm25.md)). Done: `hybrid_bm25`, ahead of `hybrid` on both wordings, measurable only on the original | No |
 | 5 | Reranker on the top 20 ([spec](specs/step5-reranker.md)). Done: `hybrid_bm25_rerank`, +0.107 nDCG@5 on the reworded wording (measurable), about 20 s per question on the CPU. Lighter `hybrid_bm25_rerank_gte`: about 7 s, no measurable gain, worse than bge on the reworded wording | No |
-| 6 | Generation evaluation, with about 15 hand-graded answers, and a check that each answer cites the question's policy | No |
+| 6 | Generation evaluation, with about 15 hand-graded answers, and a check that each answer cites the question's policy ([spec](specs/step6-generation-eval.md)). Done: 18 of 20 answers correct by hand and 1 partly, all 5 traps refused. The judge agrees on 16 of 20, and on 17 of 20 with the policy passage | No |
 | End | Score the `test` questions once | Queries, once |
 
 ## Rules
@@ -29,7 +29,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 
 - Embeddings stay on Gemini, using the free tier. The free tier can use the data you send to improve Google products.
 - The model stays `gemini-embedding-2-preview`. Query embedding works with the current API key. The pricing page lists only `gemini-embedding-2`, and changing the model means re-embedding all chunks.
-- The judge for step 6 stays on Gemini if the free tier covers it.
+- The judge for step 6 is `gpt-5-nano` (OpenAI, paid), with the generator `gpt-5-mini`. The Gemini key had no credit.
 
 ## Not planned
 
