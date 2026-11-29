@@ -30,6 +30,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from src.ingestion.db import get_conn
+from src.ingestion.extract import EXTRACTION
 from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE
 from src.llm import EMBED_DIM, EMBED_MODEL, generate_structured, resolve
 from src.retrieval import bm25
@@ -415,6 +416,7 @@ def run(
         "dirty": bool(changed),
         "method": mode,
         "scorer": SCORER,
+        "extraction": EXTRACTION,
         "chunking": {"size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
         "embedding": {"model": None, "dim": None} if mode == "bm25" else {"model": EMBED_MODEL, "dim": EMBED_DIM},
         **({"bm25": bm25.SETTINGS} if uses_bm25 else {}),
