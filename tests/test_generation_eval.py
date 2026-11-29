@@ -244,13 +244,33 @@ def test_judge_prompt_uses_reference_and_trap_rule():
     assert "refuses" in ge.judge_prompt(q(type="trap", answer=None), t)
 
 
+def test_judge_v2_prompt_has_passage_and_traps_have_none():
+    passage = ge.reference_passage(q(), CHUNKS)
+    assert passage.startswith("[bil.pdf side 3]") and "Egenandelen er" in passage
+    r = {"type": "exact_lookup", "answer": "4000 kr", "is_covered": True, "citations": [cite()]}
+    assert passage in ge.judge_prompt(q(), r, passage)
+    assert ge.reference_passage(q(type="trap", answer=None), CHUNKS) is None
+    t = {"type": "trap", "answer": "Ikke funnet", "is_covered": False, "citations": []}
+    assert "Policy passage" not in ge.judge_prompt(q(type="trap", answer=None), t, None)
+
+
+def test_reference_passage_prefers_source_policy():
+    chunks = [{"doc_name": "a.pdf", "page_number": 1, "content": "Svaret står her.", "sources": []},
+              {"doc_name": "bil.pdf", "page_number": 9, "content": "Svaret står her.", "sources": []}]
+    assert ge.reference_passage(q(answer="Svaret står her.", gold_policy=["bil.pdf"]), chunks).startswith("[bil.pdf side 9]")
+
+
+def test_judge_file_names_per_version():
+    assert ge.judge_file("r1", 1).name == "r1.judge.jsonl" and ge.judge_file("r1", 2).name == "r1.judge-v2.jsonl"
+
+
 def test_judge_resumes_and_saves_tokens(env, monkeypatch):
     fake_run(env)
     monkeypatch.setattr(ge, "check_judge_differs", lambda: None)
     monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-nano"))
     call = MagicMock(return_value=(ge.JudgeGrade(grade="correct", reason="ok"), 400, 100))
-    ge.judge("r1", call=call)
-    ge.judge("r1", call=call)
+    ge.judge("r1", call=call, version=1)
+    ge.judge("r1", call=call, version=1)
     assert call.call_count == 2  # the second pass finds both graded
     rows = ge.read_jsonl(ge.judge_file("r1"))
     assert [(j["question_id"], j["tokens_in"]) for j in rows] == [("q1", 400), ("t1", 400)]

@@ -549,12 +549,30 @@ class JudgeGrade(BaseModel):
     reason: str = Field(description="One sentence")
 
 
-def judge_prompt(q: dict, r: dict) -> str:
-    """The judge sees the question, the answer sentence as reference, and the answer with its citations."""
+JUDGE_VERSIONS = (1, 2)  # 2 adds the policy passage that contains the answer sentence
+
+
+def reference_passage(q: dict, all_chunks: list[dict]) -> str | None:
+    """The chunk that contains the answer sentence: the first one in the source policy, else the first one."""
+    if not q.get("answer"):
+        return None
+    holders = [c for c in all_chunks if rev.contains_answer(c["content"], q["answer"])]
+    own = [c for c in holders if chunk_docs(c) & set(q["gold_policy"])]
+    pick = (own or holders or [None])[0]
+    return None if pick is None else f"[{pick['doc_name']} side {pick['page_number']}]\n{pick['content']}"
+
+
+def judge_prompt(q: dict, r: dict, passage: str | None = None) -> str:
+    """The judge sees the question, the answer sentence as reference, and the answer with its citations.
+
+    Version 2 also passes the policy passage around the answer sentence.
+    """
     if r["type"] == "trap":
         ref = "No policy answers this question. The answer is correct only if it refuses (says the policies do not cover or mention it)."
     else:
         ref = f"Reference sentence from the policy (the correct information): {q['answer']}"
+        if passage:
+            ref += f"\nPolicy passage that contains the reference sentence (for context, such as headings):\n{passage}"
     cites = "; ".join(f"{c['doc_name']} side {c['page_number']}: \"{c['quote']}\"" for c in r["citations"]) or "none"
     return (
         "Grade an answer from an insurance policy assistant.\n"
@@ -567,25 +585,31 @@ def judge_prompt(q: dict, r: dict) -> str:
     )
 
 
-def judge_file(run_id: str) -> Path:
-    return RUNS_DIR / f"{run_id}.judge.jsonl"
+def judge_file(run_id: str, version: int = 1) -> Path:
+    return RUNS_DIR / (f"{run_id}.judge.jsonl" if version == 1 else f"{run_id}.judge-v{version}.jsonl")
 
 
-def judge(run_id: str | None = None, call=generate_structured_usage) -> None:
+def judge(run_id: str | None = None, call=generate_structured_usage, version: int = 2) -> None:
     """Grade the run's answers with the judge LLM (paid). Saved after each answer; resumable."""
     check_judge_differs()
     run_id = run_id or latest_run_id()
     rows = load_run(run_id)
     qmap = {q["id"]: q for q in load_questions()}
-    path = judge_file(run_id)
+    all_chunks = []
+    if version >= 2:
+        record = next(x for x in read_jsonl(RUNS_LOG) if x["run_id"] == run_id)
+        all_chunks = read_jsonl(Path(record["chunks_file"]))
+    path = judge_file(run_id, version)
     done = {j["question_id"] for j in read_jsonl(path)}
     provider, model = resolve("judge")
     for r in rows:
         if r["id"] in done:
             continue
-        g, tin, tout = call(judge_prompt(qmap[r["id"]], r), JudgeGrade, role="judge", temperature=0.0)
+        q = qmap[r["id"]]
+        passage = reference_passage(q, all_chunks) if version >= 2 else None
+        g, tin, tout = call(judge_prompt(q, r, passage), JudgeGrade, role="judge", temperature=0.0)
         append_jsonl(path, {
-            "question_id": r["id"], "run_id": run_id, "grade": g.grade, "reason": g.reason,
+            "question_id": r["id"], "run_id": run_id, "judge_version": version, "grade": g.grade, "reason": g.reason,
             "tokens_in": tin, "tokens_out": tout, "provider": provider, "model": model,
         })
         print(f"{r['id']} {g.grade}")
@@ -627,16 +651,21 @@ def report(run_id: str | None = None, out=print) -> None:
     if human:
         counts = {g: sum(v == g for v in human.values()) for g in GRADES}
         out(f"\nHuman grades ({len(human)} of {len(rows)}): " + ", ".join(f"{g} {n}" for g, n in counts.items()))
-    jrows = read_jsonl(judge_file(run_id))
+    for version in JUDGE_VERSIONS:
+        report_judge(run_id, version, human, out)
+
+
+def report_judge(run_id: str, version: int, human: dict[str, str], out) -> None:
+    jrows = read_jsonl(judge_file(run_id, version))
     if jrows:
         judged = {j["question_id"]: j["grade"] for j in jrows}
         jin, jout = sum(j["tokens_in"] or 0 for j in jrows), sum(j["tokens_out"] or 0 for j in jrows)
         jc = cost_usd(jrows[0]["provider"], jrows[0]["model"], jin, jout)
-        out(f"Judge grades ({len(judged)}): " + ", ".join(f"{g} {sum(v == g for v in judged.values())}" for g in GRADES)
+        out(f"\nJudge v{version} grades ({len(judged)}): " + ", ".join(f"{g} {sum(v == g for v in judged.values())}" for g in GRADES)
             + f"; tokens {jin} in, {jout} out; cost " + (f"${jc:.4f}" if jc is not None else "n/a"))
         if human:
             a = agreement(human, judged)
-            out(f"Judge vs human: {a['match']} of {a['n']} exact matches" + (f" ({a['share']:.0%})" if a["share"] is not None else ""))
+            out(f"Judge v{version} vs human: {a['match']} of {a['n']} exact matches" + (f" ({a['share']:.0%})" if a["share"] is not None else ""))
             for i, h, j in a["disagreements"]:
                 reason = next(x["reason"] for x in jrows if x["question_id"] == i)
                 out(f"  {i}: human {h}, judge {j}. {reason}")
@@ -666,6 +695,7 @@ def main(argv: list[str] | None = None) -> None:
     for name, text in (("grade", "grade the answers by hand"), ("judge", "grade the answers with the judge LLM (paid)"), ("report", "summarise a run")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--run", metavar="RUN_ID", help="default: the latest run")
+    sub.choices["judge"].add_argument("--version", type=int, choices=JUDGE_VERSIONS, default=2)
     args = parser.parse_args(argv)
 
     if args.command == "questions":
@@ -679,7 +709,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "grade":
         grade(args.run)
     elif args.command == "judge":
-        judge(args.run)
+        judge(args.run, version=args.version)
     else:
         report(args.run)
 

@@ -18,3 +18,4 @@
 {"question_id": "t03", "run_id": "20261129T124719788918Z-generation", "grade": "correct", "note": "", "time": "2026-11-29T15:55:20+00:00"}
 {"question_id": "t04", "run_id": "20261129T124719788918Z-generation", "grade": "correct", "note": "", "time": "2026-11-29T15:55:23+00:00"}
 {"question_id": "t05", "run_id": "20261129T124719788918Z-generation", "grade": "correct", "note": "", "time": "2026-11-29T15:55:43+00:00"}
+{"question_id": "q092", "run_id": "20261129T124719788918Z-generation", "grade": "partly", "note": "legal-aid exclusion; answer reads as if the boat itself is not covered", "time": "2026-11-29T16:25:57+00:00", "regraded": true}

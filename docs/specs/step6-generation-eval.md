@@ -66,3 +66,23 @@ About 20 generator calls and 20 judge calls per run, about 1,700 tokens in and 5
 1. One run is logged with all checks, tokens, latency and cost.
 1. You grade the 20 answers. The README gets the results, the judge agreement and the flaws.
 1. The README's "Old end-to-end evaluation" section says step 6 replaces it.
+
+## Judge version 2: the passage around the answer sentence
+
+Status: approved 2026-11-29.
+
+The first judge (`gpt-5-nano`) agreed with the human grades on 16 of 20 answers. In all 4 disagreements the human graded `correct`. In 2 (`q083`, `q092`) the answer sentence is an item under "Dekkes ikke", and the judge, seeing only the sentence, read it as covered. In the other 2 (`q029`, `q088`) the answer adds limits from the policy that the sentence alone doesn't show.
+
+- One change: the judge prompt also gets the chunk that contains the answer sentence, taken from the run's chunk snapshot. If several chunks contain it, the first one in the source policy is used, otherwise the first one. The grading rules and the model stay the same. Traps are unchanged.
+- The judge runs again on the same 20 saved answers. The human grades are reused, and no answers are regenerated.
+- Judge grades go to a new file per version (`<run_id>.judge-v2.jsonl`), and the version 1 file is kept. `report` shows the agreement of both versions.
+
+Known flaw: the change was designed after looking at the 4 disagreements, on the same 20 answers. The new agreement is therefore optimistic. A fair test needs answers the change wasn't designed on, for example the next run after a prompt change.
+
+Cost: 20 judge calls, about $0.01 (the first judge run cost $0.011; the passage adds about 300 tokens per call).
+
+Acceptance criteria:
+
+1. A unit test: the judge prompt contains the passage for an answerable question, and no passage for a trap. No API call.
+1. One judge run logged, and `report` shows both agreements and the remaining disagreements.
+1. The README's judge section gets the result, with the known flaw.
