@@ -12,6 +12,7 @@ Usage:
 """
 
 import re
+import time
 from pathlib import Path
 from google import genai
 from google.genai import types
@@ -22,6 +23,8 @@ from src.llm import EMBED_MODEL, EMBED_DIM
 client = genai.Client()
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 200
+BATCH = 50
+BATCH_PAUSE = 35  # seconds; the free tier embeds at most 100 texts per minute
 
 def chunk_text(text: str) -> list[str]:
     text = " ".join(text.split())
@@ -99,7 +102,7 @@ def build_rows(pdfs: list[Path]) -> list[tuple[str, int, int, str]]:
     return rows
 
 
-def ingest_policies(pdf_dir: Path = Path("data/policies"), embed=None):
+def ingest_policies(pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE):
     """Rebuild the chunks table. All embeddings are computed before the table changes."""
     embed = embed or embed_batch
     init_schema()
@@ -107,8 +110,11 @@ def ingest_policies(pdf_dir: Path = Path("data/policies"), embed=None):
     assert pdfs, f"No PDFs found in {pdf_dir}"
     rows = build_rows(pdfs)
     vecs = []
-    for i in range(0, len(rows), 50):
-        vecs += embed([r[3] for r in rows[i : i + 50]])
+    for i in range(0, len(rows), BATCH):
+        if i:
+            time.sleep(pause)
+        vecs += embed([r[3] for r in rows[i : i + BATCH]])
+        print(f"Embedded {len(vecs)} of {len(rows)} chunks")
     with get_conn() as conn, conn.transaction():
         conn.execute("TRUNCATE TABLE chunks RESTART IDENTITY;")
         with conn.cursor() as cur:
