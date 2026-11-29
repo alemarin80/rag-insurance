@@ -9,7 +9,7 @@ Usage:
     python -m src.evals.retrieval_eval generate
     python -m src.evals.retrieval_eval check [--split test|dev|all]
     python -m src.evals.retrieval_eval answers
-    python -m src.evals.retrieval_eval run --mode vector|hybrid|bm25|hybrid_bm25 [--split dev|test]
+    python -m src.evals.retrieval_eval run --mode vector|hybrid|bm25|hybrid_bm25|hybrid_bm25_rerank|hybrid_bm25_rerank_gte [--split dev|test]
         [--wording original|reworded] [--baseline RUN_ID] [--allow-dirty]
 """
 
@@ -35,7 +35,7 @@ from src.ingestion.extract import EXTRACTION
 from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE, CHUNKING, DEDUP
 from src.llm import EMBED_DIM, EMBED_MODEL, generate_structured, resolve
 from src.retrieval import bm25
-from src.retrieval.search import CANDIDATES, MODES, RRF_K, embed_query, search
+from src.retrieval.search import CANDIDATES, MODES, RERANK_MODELS, RRF_K, embed_query, rerank_info, search, warm_reranker
 
 QUESTIONS_PATH = Path("data/retrieval_eval.jsonl")
 EMBEDDINGS_PATH = Path("data/query_embeddings.jsonl")
@@ -407,9 +407,12 @@ def run(
             raise SystemExit("The baseline used different questions or another split.")
 
     embeddings = {} if mode == "bm25" else get_embeddings(list(texts.values()))
-    uses_bm25 = mode in ("bm25", "hybrid_bm25")
+    uses_bm25 = mode in ("bm25", "hybrid_bm25") or mode in RERANK_MODELS
+    reranks = mode in RERANK_MODELS
     if uses_bm25:
         bm25.get_index()  # build the index before timing the searches
+    if reranks:
+        warm_reranker(mode)  # load the model before timing the searches
     results = []
     for q in questions:
         vector = embeddings[texts[q["id"]]][0] if embeddings else None
@@ -446,7 +449,8 @@ def run(
         "dedup": DEDUP,
         "embedding": {"model": None, "dim": None} if mode == "bm25" else {"model": EMBED_MODEL, "dim": EMBED_DIM},
         **({"bm25": bm25.SETTINGS} if uses_bm25 else {}),
-        **({"rrf": {"k": RRF_K, "candidates": CANDIDATES}} if mode == "hybrid_bm25" else {}),
+        **({"rrf": {"k": RRF_K, "candidates": CANDIDATES}} if mode == "hybrid_bm25" or reranks else {}),
+        **({"rerank": rerank_info(mode)} if reranks else {}),
         "questions_hash": questions_hash,
         "split": split,
         "wording": wording,
