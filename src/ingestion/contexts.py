@@ -12,7 +12,7 @@ Usage:
     python -m src.ingestion.contexts generate             # paid calls, resumable
 
 Settings: CTX_PROVIDER (default: LLM_PROVIDER or openai), CTX_MODEL (default
-gpt-5-nano on openai), CTX_EFFORT (default low).
+gpt-5-mini on openai), CTX_EFFORT (default low).
 
 Spec: docs/specs/step7-contextual-retrieval.md
 """
@@ -25,17 +25,17 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.llm import generate_structured_usage, resolve
 
-CONTEXT = "llm-gpt-5-nano-1"  # logged with each run when chunks have contexts; "none" otherwise
+CONTEXT = "llm-gpt-5-mini-1"  # logged with each run when chunks have contexts; "none" otherwise
 NO_CONTEXT = "none"
 CONTEXTS_PATH = Path("data/chunk_contexts.jsonl")
-DEFAULT_CTX_MODEL = "gpt-5-nano"
+DEFAULT_CTX_MODEL = "gpt-5-mini"  # wrote fewer vague contexts than gpt-5-nano in a 10-chunk test (step 7)
 EST_OUT_TOKENS = 300  # per call: about 100 visible tokens plus reasoning (an assumption, not measured)
 # model -> (input, output, cached input) in USD per 1M tokens
-PRICES = {"gpt-5-nano": (0.05, 0.40, 0.005)}
+PRICES = {"gpt-5-nano": (0.05, 0.40, 0.005), "gpt-5-mini": (0.25, 2.00, 0.025)}
 
 PREFIX = "<document>\n{policy}\n</document>\n"
 SUFFIX = """Her er et utdrag fra dokumentet:
@@ -43,12 +43,15 @@ SUFFIX = """Her er et utdrag fra dokumentet:
 {chunk}
 </chunk>
 
-Skriv 1-2 korte setninger på norsk som plasserer utdraget i dokumentet, så en søkemotor kan skille det fra tekst i andre forsikringer og andre deler av samme vilkår. Ta med: hvilken forsikring og hvilket dokument det gjelder, hvilket avsnitt og punkt (med nummer) utdraget står under, og om utdraget lister opp hva som dekkes eller hva som ikke dekkes. Ikke gjenta utdraget. Ikke finn på noe som ikke står i dokumentet."""
+Skriv 1-2 korte setninger på norsk som plasserer utdraget i dokumentet, så en søkemotor kan skille det fra tekst i andre forsikringer og andre deler av samme vilkår. Ta med: hvilken forsikring og hvilket dokument det gjelder, hvilket avsnitt og punkt (med nummer) utdraget står under, og om utdraget lister opp hva som dekkes eller hva som ikke dekkes. Ikke gjenta utdraget. Ikke finn på noe som ikke står i dokumentet.
+
+Svar bare med selve konteksten, på norsk. Ikke skriv om oppgaven, brukeren, dokumentet eller utdraget som tekst, og ikke skriv på engelsk.
+Form: «Fra vilkårene for <forsikring>, punkt <nummer> <overskrift> under <del>; utdraget <lister opp hva som dekkes | lister opp hva som ikke dekkes | gir regler for> <tema>.» Velg det som stemmer med utdraget."""
 PROMPT_TEMPLATE = PREFIX + SUFFIX
 
 
 class ChunkContext(BaseModel):
-    context: str
+    context: str = Field(description="1-2 korte setninger på norsk som plasserer utdraget i dokumentet. Bare konteksten, ingen kommentar om oppgaven.")
 
 
 def sha256(data: bytes | str) -> str:

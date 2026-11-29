@@ -120,14 +120,14 @@ def test_estimate_unknown_model_has_no_cost():
     assert cx.estimate(JOBS, set(), "unknown-model")["cost_usd"] is None
 
 
-def test_settings_default_to_gpt_5_nano_on_openai(monkeypatch):
+def test_settings_default_to_gpt_5_mini_on_openai(monkeypatch):
     for v in ("CTX_PROVIDER", "CTX_MODEL", "LLM_PROVIDER", "LLM_MODEL"):
         monkeypatch.delenv(v, raising=False)
-    assert cx.settings() == ("openai", "gpt-5-nano")
-    monkeypatch.setenv("LLM_MODEL", "gpt-5-mini")
-    assert cx.settings() == ("openai", "gpt-5-nano")
-    monkeypatch.setenv("CTX_MODEL", "gpt-5-mini")
     assert cx.settings() == ("openai", "gpt-5-mini")
+    monkeypatch.setenv("LLM_MODEL", "gpt-5-nano")
+    assert cx.settings() == ("openai", "gpt-5-mini")
+    monkeypatch.setenv("CTX_MODEL", "gpt-5-nano")
+    assert cx.settings() == ("openai", "gpt-5-nano")
 
 
 def test_context_label_is_none_without_contexts():
