@@ -10,7 +10,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 2b | Sentence chunking (regular expression, from an audit of the PDFs), chunks allowed to cross pages ([spec](specs/step2b-sentence-chunking.md)). Done: 183 chunks, none under 300 characters, no measurable change in retrieval | All chunks |
 | 3 | Identical chunks stored once, with every source page ([spec](specs/step3-duplicate-chunks.md)). Done: 164 rows from 183, no embedding calls, no measurable change in retrieval | No |
 | 4 | Hybrid with Reciprocal Rank Fusion (BM25 and dense) ([spec](specs/step4-hybrid-bm25.md)). Done: `hybrid_bm25`, ahead of `hybrid` on both wordings, measurable only on the original | No |
-| 5 | Reranker on the top 20 | No |
+| 5 | Reranker on the top 20 ([spec](specs/step5-reranker.md)) | No |
 | 6 | Generation evaluation, with about 15 hand-graded answers, and a check that each answer cites the question's policy | No |
 | End | Score the `test` questions once | Queries, once |
 
