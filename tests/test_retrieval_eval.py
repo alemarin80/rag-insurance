@@ -278,3 +278,9 @@ def test_run_logs_the_chunking_setting(env):
     make_questions()
     record = ev.run("vector")
     assert record["chunking"]["method"] == "sentences-1200-200"
+
+
+def test_run_logs_the_dedup_setting(env):
+    make_questions()
+    record = ev.run("vector")
+    assert record["dedup"] == "identical-text-1"

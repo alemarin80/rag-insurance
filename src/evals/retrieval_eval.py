@@ -32,7 +32,7 @@ from pydantic import BaseModel
 
 from src.ingestion.db import get_conn
 from src.ingestion.extract import EXTRACTION
-from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE, CHUNKING
+from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE, CHUNKING, DEDUP
 from src.llm import EMBED_DIM, EMBED_MODEL, generate_structured, resolve
 from src.retrieval import bm25
 from src.retrieval.search import CANDIDATES, MODES, RRF_K, embed_query, search
@@ -109,9 +109,9 @@ def save_chunk_snapshot(chunks_hash: str) -> Path:
     if not path.exists():
         with get_conn() as conn:
             rows = conn.execute(
-                "SELECT id, doc_name, page_number, chunk_index, content FROM chunks ORDER BY id;"
+                "SELECT id, doc_name, page_number, chunk_index, content, sources FROM chunks ORDER BY id;"
             ).fetchall()
-        keys = ("id", "doc_name", "page_number", "chunk_index", "content")
+        keys = ("id", "doc_name", "page_number", "chunk_index", "content", "sources")
         write_jsonl(path, [dict(zip(keys, r)) for r in rows])
     return path
 
@@ -443,6 +443,7 @@ def run(
         "scorer": SCORER,
         "extraction": EXTRACTION,
         "chunking": {"method": CHUNKING, "size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
+        "dedup": DEDUP,
         "embedding": {"model": None, "dim": None} if mode == "bm25" else {"model": EMBED_MODEL, "dim": EMBED_DIM},
         **({"bm25": bm25.SETTINGS} if uses_bm25 else {}),
         **({"rrf": {"k": RRF_K, "candidates": CANDIDATES}} if mode == "hybrid_bm25" else {}),

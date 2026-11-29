@@ -6,7 +6,7 @@ Rank Fusion (RRF), BM25 word search, and hybrid_bm25 (pgvector and BM25
 merged with RRF).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from google import genai
 from google.genai import types
 from src.ingestion.db import get_conn
@@ -42,6 +42,7 @@ class RetrievedChunk:
     page_number: int
     content: str
     score: float
+    sources: list[dict] = field(default_factory=list)  # every doc_name and page_number with this text
 
 
 def embed_query(query: str) -> list[float]:
@@ -74,7 +75,7 @@ def search(
         with get_conn() as conn:
             vec_rows = conn.execute(
                 """
-                SELECT id, doc_name, page_number, content
+                SELECT id, doc_name, page_number, content, sources
                 FROM chunks
                 ORDER BY embedding <=> %s::vector
                 LIMIT %s;
@@ -82,15 +83,16 @@ def search(
                 (q_vec, CANDIDATES),
             ).fetchall()
         word_rows = bm25_search(query, CANDIDATES)
-        rows_by_id = {r[0]: r[:4] for r in [*vec_rows, *word_rows]}
+        rows_by_id = {r[0]: (*r[:4], r[4] if len(r) > 4 else []) for r in vec_rows}
+        rows_by_id.update({r[0]: (*r[:4], r[5] if len(r) > 5 else []) for r in word_rows if r[0] not in rows_by_id})
         fused = rrf_fuse([r[0] for r in vec_rows], [r[0] for r in word_rows])
-        return [RetrievedChunk(*rows_by_id[i], score) for i, score in fused[:top_k]]
+        return [RetrievedChunk(*rows_by_id[i][:4], score, rows_by_id[i][4]) for i, score in fused[:top_k]]
     with get_conn() as conn:
         if mode == "vector":
             rows = conn.execute(
                 """
                 SELECT id, doc_name, page_number, content,
-                       1 - (embedding <=> %s::vector) AS score
+                       1 - (embedding <=> %s::vector) AS score, sources
                 FROM chunks
                 ORDER BY embedding <=> %s::vector
                 LIMIT %s;
@@ -117,7 +119,7 @@ def search(
                            COALESCE(1.0 / (60 + vec.r), 0.0) + COALESCE(1.0 / (60 + fts.r), 0.0) AS score
                     FROM vec FULL OUTER JOIN fts ON vec.id = fts.id
                 )
-                SELECT c.id, c.doc_name, c.page_number, c.content, rrf.score
+                SELECT c.id, c.doc_name, c.page_number, c.content, rrf.score, c.sources
                 FROM rrf JOIN chunks c ON c.id = rrf.id
                 ORDER BY rrf.score DESC
                 LIMIT %s;

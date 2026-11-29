@@ -15,6 +15,7 @@ import re
 import time
 from bisect import bisect_right
 from pathlib import Path
+from psycopg.types.json import Jsonb
 from google import genai
 from google.genai import types
 from src.ingestion.db import get_conn, init_schema
@@ -25,6 +26,7 @@ client = genai.Client()
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 200
 CHUNKING = "sentences-1200-200"  # logged with each run; earlier runs cut every 1,200 characters per page
+DEDUP = "identical-text-1"  # logged with each run; earlier runs stored identical chunks more than once
 BATCH = 50
 BATCH_PAUSE = 35  # seconds; the free tier embeds at most 100 texts per minute
 
@@ -162,28 +164,65 @@ def build_rows(pdfs: list[Path]) -> list[tuple[str, int, int, str]]:
     return rows
 
 
-def ingest_policies(pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE):
-    """Rebuild the chunks table. All embeddings are computed before the table changes."""
+def dedup_key(text: str) -> str:
+    """Group key: list marks unified and whitespace collapsed."""
+    return " ".join(text.replace("·", "•").split())
+
+
+def merge_chunks(rows: list[tuple[str, int, int, str]]) -> list[tuple[str, int, int, str, list[dict]]]:
+    """Store each text once. Return (doc_name, page_number, chunk_index, content, sources) per group.
+
+    The row keeps the text and the position of its first chunk. `sources` lists
+    every place the text comes from, in reading order.
+    """
+    groups: dict[str, tuple] = {}
+    for doc, page, idx, content in rows:
+        source = {"doc_name": doc, "page_number": page}
+        key = dedup_key(content)
+        if key not in groups:
+            groups[key] = (doc, page, idx, content, [source])
+        elif source not in groups[key][4]:
+            groups[key][4].append(source)
+    return list(groups.values())
+
+
+def current_vectors() -> dict[str, list[float]]:
+    """Return {content: embedding} for the rows now in the table. Empty if the table is empty or missing."""
+    with get_conn() as conn:
+        return {c: [float(x) for x in v] for c, v in conn.execute("SELECT content, embedding FROM chunks;").fetchall()}
+
+
+def vectors_for(texts: list[str], existing: dict[str, list[float]], embed, pause: float = BATCH_PAUSE) -> list[list[float]]:
+    """Return one vector per text. Texts that already have a vector are not embedded again."""
+    new = [t for t in dict.fromkeys(texts) if t not in existing]
+    fresh: dict[str, list[float]] = {}
+    for i in range(0, len(new), BATCH):
+        if i:
+            time.sleep(pause)
+        fresh.update(zip(new[i : i + BATCH], embed(new[i : i + BATCH])))
+        print(f"Embedded {len(fresh)} of {len(new)} new texts")
+    return [existing[t] if t in existing else fresh[t] for t in texts]
+
+
+def ingest_policies(pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE, existing=None):
+    """Rebuild the chunks table. All embeddings are known before the table changes."""
     embed = embed or embed_batch
     init_schema()
     pdfs = sorted(pdf_dir.glob("*.pdf"))
     assert pdfs, f"No PDFs found in {pdf_dir}"
-    rows = build_rows(pdfs)
-    vecs = []
-    for i in range(0, len(rows), BATCH):
-        if i:
-            time.sleep(pause)
-        vecs += embed([r[3] for r in rows[i : i + BATCH]])
-        print(f"Embedded {len(vecs)} of {len(rows)} chunks")
+    all_rows = build_rows(pdfs)
+    rows = merge_chunks(all_rows)
+    print(f"{len(all_rows)} chunks, {len(rows)} after storing identical texts once")
+    vecs = vectors_for([r[3] for r in rows], current_vectors() if existing is None else existing, embed, pause)
     with get_conn() as conn, conn.transaction():
         conn.execute("TRUNCATE TABLE chunks RESTART IDENTITY;")
         with conn.cursor() as cur:
             cur.executemany(
-                "INSERT INTO chunks (doc_name, page_number, chunk_index, content, embedding) VALUES (%s, %s, %s, %s, %s)",
-                [(*r, v) for r, v in zip(rows, vecs)],
+                "INSERT INTO chunks (doc_name, page_number, chunk_index, content, sources, embedding) VALUES (%s, %s, %s, %s, %s, %s)",
+                [(*r[:4], Jsonb(r[4]), v) for r, v in zip(rows, vecs)],
             )
     for pdf in pdfs:
-        print(f"Ingested {pdf.name}: {sum(r[0] == pdf.name for r in rows)} chunks")
+        print(f"Ingested {pdf.name}: {sum(r[0] == pdf.name for r in rows)} rows")
 
 
 if __name__ == "__main__":

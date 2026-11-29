@@ -76,5 +76,5 @@ def test_a_failing_embedding_call_leaves_the_table_alone(tmp_path, monkeypatch):
         raise RuntimeError("API down")
 
     with pytest.raises(RuntimeError):
-        ingest.ingest_policies(tmp_path, embed=fail)
+        ingest.ingest_policies(tmp_path, embed=fail, existing={})
     conn.assert_not_called()
