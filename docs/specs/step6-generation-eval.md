@@ -1,0 +1,64 @@
+# Step 6: generation evaluation
+
+Status: approved 2026-11-29.
+
+## Goal
+
+Measure the answers, not only the search: is the answer right, does it cite the right policy, does it refuse when the policies don't answer, and what does it cost. Human grades are the reference. Code checks run on every answer, and an LLM judge is measured against the human grades before anyone trusts it.
+
+## Non-goals
+
+- Changing the prompt, the generator model or `top_k`. This step sets a baseline only.
+- Changing the API's default search method.
+- Replacing the retrieval evaluation. Search is still scored there.
+
+## Questions
+
+- 15 answerable questions from `dev` in `data/retrieval_eval.jsonl`: 5 per type (`exact_lookup`, `messy_user`, `exclusion_edge`), drawn with a fixed seed from the questions that aren't dropped. Original wording. Each has an answer sentence and a gold policy.
+- 5 trap questions that the policies don't answer: the 3 from `data/eval_set.json` plus 2 new hand-written ones, each checked by searching the PDF text for the key words. They go to `data/generation_eval.jsonl`, committed.
+
+## Pipeline
+
+- `ask_detailed()` unchanged: `hybrid_bm25`, top 5 chunks, one LLM call, JSON answer (`RagAnswer`: `is_covered_in_context`, `answer`, `citations` with `doc_name`, `page_number`, `quote`).
+- The run stores, per question: the answer, the citations, the 5 chunks, tokens in and out, and latency. The run record stores the generator provider, model and effort, the prompt hash and the Git commit, as in the retrieval runs.
+
+## Checks in code (every answer, no LLM)
+
+| Check | Rule |
+| :--- | :--- |
+| Right policy | Every citation's `doc_name` is the question's gold policy |
+| Quote is real | Each `quote` appears in one of the 5 chunks, after the same text cleanup the scorer uses |
+| Page is real | Each cited `doc_name` and `page_number` belongs to one of the 5 chunks, including the extra source pages of merged copies |
+| Cites the answer | At least one citation points to a chunk that contains the answer sentence |
+| Context recall | The answer sentence is in one of the 5 chunks (Hit@5 on these 15) |
+| Refusal | Traps: `is_covered_in_context` is false. Answerable: it is true |
+
+Context precision isn't measured: each question has one labelled sentence, so a chunk without it isn't known to be useless. "Cites the answer" is the nearest measure.
+
+## Human grades
+
+- A CLI command `grade` shows each question, its answer sentence, the 5 chunks and the answer. You give one grade: `correct`, `partly` or `wrong`, plus a free-text note when it isn't `correct`. Traps are graded `correct` if the answer refuses.
+- Grades go to `data/generation_grades.jsonl`, committed, keyed by question id and the run id, so a later run doesn't reuse old grades.
+
+## LLM judge
+
+- The judge from `run_eval.py`, given the answer sentence as a reference, grades the same 20 answers on the same three-level scale.
+- Report agreement with the human grades: the share of exact matches and the list of disagreements. With 20 answers this shows only large gaps.
+
+## Known flaws
+
+- 20 answers measure only large differences. The numbers are a baseline, not a comparison.
+- One person grades. There is no second grader to check the grades against.
+- The 15 questions come from the same `dev` set used to tune search, so they favour today's search.
+- "Right policy" fails a correct answer that also cites a second policy with the same text. The report lists those cases.
+
+## Cost
+
+About 20 generator calls and 20 judge calls per run, about 1,700 tokens in and 550 out each (from the old evaluation). Embeddings are cached. Provider: OpenAI, `gpt-5-mini` answers and `gpt-5-nano` judges. The run is paid, so it starts only after a cost estimate from current prices is approved.
+
+## Acceptance criteria
+
+1. Unit tests for each code check with fixed answers and chunks. They call no API.
+1. One run is logged with all checks, tokens, latency and cost.
+1. You grade the 20 answers. The README gets the results, the judge agreement and the flaws.
+1. The README's "Old end-to-end evaluation" section says step 6 replaces it.
