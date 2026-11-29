@@ -189,7 +189,7 @@ def merge_chunks(rows: list[tuple[str, int, int, str]]) -> list[tuple[str, int, 
 def current_vectors() -> dict[str, list[float]]:
     """Return {content: embedding} for the rows now in the table. Empty if the table is empty or missing."""
     with get_conn() as conn:
-        return {c: [float(x) for x in v] for c, v in conn.execute("SELECT content, embedding FROM chunks;").fetchall()}
+        return {c: [float(x) for x in (v.to_list() if hasattr(v, "to_list") else v)] for c, v in conn.execute("SELECT content, embedding FROM chunks;").fetchall()}
 
 
 def vectors_for(texts: list[str], existing: dict[str, list[float]], embed, pause: float = BATCH_PAUSE) -> list[list[float]]:
