@@ -1,0 +1,609 @@
+"""Generation evaluation: the answers, not only the search.
+
+Runs the answer pipeline (hybrid_bm25, top 5) on 20 questions (15 answerable, 5 traps),
+checks every answer in code, collects human grades and optional LLM-judge grades,
+and reports the agreement. Queries use the saved embeddings in data/query_embeddings.jsonl.
+
+Spec: docs/specs/step6-generation-eval.md
+
+Usage:
+    python -m src.evals.generation_eval questions
+    python -m src.evals.generation_eval embed            # embeds the missing questions (Gemini free tier)
+    python -m src.evals.generation_eval run --dry-run
+    python -m src.evals.generation_eval run [--allow-dirty]
+    python -m src.evals.generation_eval grade [--run RUN_ID]
+    python -m src.evals.generation_eval judge [--run RUN_ID]
+    python -m src.evals.generation_eval report [--run RUN_ID]
+"""
+
+import argparse
+import json
+import random
+import re
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from src.evals import retrieval_eval as rev
+from src.evals.retrieval_eval import append_jsonl, normalize, read_jsonl, sha256, write_jsonl
+from src.generation.rag import PROMPT, RagAnswer, ask_detailed, build_prompt
+from src.llm import (
+    EMBED_DIM,
+    EMBED_MODEL,
+    generate_structured_usage,
+    resolve,
+    resolve_effort,
+)
+
+QUESTIONS_PATH = Path("data/generation_eval.jsonl")
+GRADES_PATH = Path("data/generation_grades.jsonl")
+RUNS_LOG = Path("results/generation_runs.jsonl")
+RUNS_DIR = Path("results/generation_runs")
+SOURCE_QUESTIONS = rev.QUESTIONS_PATH
+EVAL_SET_PATH = Path("data/eval_set.json")
+
+SEED = 42
+PER_TYPE = 5
+MODE = "hybrid_bm25"
+TOP_K = 5
+GRADES = ("correct", "partly", "wrong")
+SCHEMA = 1
+
+# Hand-written traps: the policies are about home, travel and car insurance.
+NEW_TRAPS = [
+    {"question": "Hva koster det å forsikre en hytte mot brann?", "key_words": ["hytte"]},
+    {"question": "Hvor mye betaler forsikringen for en tatovering som blir ødelagt i en ulykke?", "key_words": ["tatovering"]},
+]
+# Key words of the 3 traps from eval_set.json, in the order they appear there.
+OLD_TRAP_WORDS = {
+    "Dekker forsikringen tap av kryptovaluta ved nettsvindel?": ["kryptovaluta", "nettsvindel"],
+    "Hva er egenandelen for tannlegebehandling av hund?": ["tannlegebehandling", "hund"],
+    "Gjelder bilforsikringen for elektrisk sparkesykkel på ferie i Spania?": ["sparkesykkel", "spania"],
+}
+
+# USD per million tokens (input, output). Check the provider's price page before a paid run.
+PRICES = {
+    ("openai", "gpt-5-mini"): (0.25, 2.00),
+    ("openai", "gpt-5-nano"): (0.05, 0.40),
+}
+# From the old evaluation (spec, "Cost"): tokens per call.
+EST_GEN_OUT = 550
+EST_JUDGE_IN = 500
+EST_JUDGE_OUT = 200
+CHARS_PER_TOKEN = 4  # rough; Norwegian text is often nearer 3.5
+
+
+# --- questions ---
+
+def draw_questions(pool: list[dict], per_type: int = PER_TYPE, seed: int = SEED) -> list[dict]:
+    """Pick per_type dev, not-dropped questions with an answer sentence for each type, with a fixed seed."""
+    out = []
+    for t in rev.STYLES:
+        rows = sorted(
+            (q for q in pool if q["type"] == t and q["split"] == "dev" and not q["dropped"] and q.get("answer")),
+            key=lambda q: q["id"],
+        )
+        if len(rows) < per_type:
+            raise SystemExit(f"Only {len(rows)} questions of type {t}, need {per_type}.")
+        out += random.Random(f"{seed}-{t}").sample(rows, per_type)
+    return [
+        {
+            "id": q["id"],
+            "type": q["type"],
+            "question": q["question"],
+            "answer": q["answer"],
+            "gold_policy": sorted({p.split("#p")[0] for p in q["gold_pages"]}),
+        }
+        for q in out
+    ]
+
+
+def trap_rows(eval_set: list[dict]) -> list[dict]:
+    """The traps: the 3 from eval_set.json, then the hand-written ones."""
+    old = [{"question": q["question"], "key_words": OLD_TRAP_WORDS[q["question"]]} for q in eval_set if q["type"] == "trap"]
+    return [
+        {"id": f"t{i:02d}", "type": "trap", "question": t["question"], "answer": None, "gold_policy": [], "key_words": t["key_words"]}
+        for i, t in enumerate(old + NEW_TRAPS, start=1)
+    ]
+
+
+def key_word_hits(words: list[str], texts: dict[str, str]) -> dict[str, dict[str, int]]:
+    """Return {word: {policy: count}} for whole words (prefix of a word counts) found in the policy texts."""
+    return {
+        w: {name: n for name, t in texts.items() if (n := len(re.findall(r"\b" + re.escape(w.lower()), t.lower())))}
+        for w in words
+    }
+
+
+def policy_texts(pdf_dir: Path = rev.PDF_DIR) -> dict[str, str]:
+    """Extract the PDF text with the project's own extraction."""
+    from src.ingestion.extract import document_pages
+
+    return {p.name: " ".join(document_pages(p)) for p in sorted(pdf_dir.glob("*.pdf"))}
+
+
+def make_questions() -> None:
+    if QUESTIONS_PATH.exists():
+        raise SystemExit(f"{QUESTIONS_PATH} exists. It is generated only once.")
+    rows = draw_questions(read_jsonl(SOURCE_QUESTIONS))
+    traps = trap_rows(json.loads(EVAL_SET_PATH.read_text(encoding="utf-8")))
+    texts = policy_texts()
+    print("Trap key-word check (whole words in the PDF text of the five policies):")
+    for t in traps:
+        hits = key_word_hits(t["key_words"], texts)
+        print(f"  {t['id']} {t['question']}")
+        for w, found in hits.items():
+            print(f"      {w}: " + (", ".join(f"{k} x{n}" for k, n in found.items()) if found else "not in any policy"))
+    write_jsonl(QUESTIONS_PATH, rows + traps)
+    print(f"Wrote {len(rows)} answerable questions and {len(traps)} traps to {QUESTIONS_PATH}.")
+
+
+# --- code checks (pure functions) ---
+
+def chunk_pages(chunk: dict) -> set[tuple[str, int]]:
+    """Every (doc_name, page_number) a chunk comes from, including the extra sources of merged copies."""
+    pages = {(chunk["doc_name"], chunk["page_number"])}
+    pages |= {(s["doc_name"], s["page_number"]) for s in chunk.get("sources") or []}
+    return pages
+
+
+def chunk_docs(chunk: dict) -> set[str]:
+    return {doc for doc, _ in chunk_pages(chunk)}
+
+
+def check_right_policy(citations: list[dict], gold: list[str]) -> bool:
+    """Every citation names a gold policy. No citations fails, since nothing is cited."""
+    return bool(citations) and all(c["doc_name"] in gold for c in citations)
+
+
+def check_quote_real(citations: list[dict], chunks: list[dict]) -> bool:
+    """Each quote is in one of the chunks, after the scorer's text cleanup (case and spacing)."""
+    texts = [normalize(c["content"]) for c in chunks]
+    return bool(citations) and all(
+        bool(c["quote"].strip()) and any(normalize(c["quote"]) in t for t in texts) for c in citations
+    )
+
+
+def check_page_real(citations: list[dict], chunks: list[dict]) -> bool:
+    """Each cited doc_name and page_number belongs to one of the chunks (merged-copy sources count)."""
+    real = set().union(*(chunk_pages(c) for c in chunks)) if chunks else set()
+    return bool(citations) and all((c["doc_name"], c["page_number"]) in real for c in citations)
+
+
+def check_cites_answer(citations: list[dict], chunks: list[dict], answer: str) -> bool:
+    """At least one citation points to a chunk that contains the answer sentence."""
+    holders = [c for c in chunks if rev.contains_answer(c["content"], answer)]
+    return any((c["doc_name"], c["page_number"]) in chunk_pages(h) for c in citations for h in holders)
+
+
+def check_context_recall(chunks: list[dict], answer: str) -> bool:
+    """The answer sentence is in one of the chunks."""
+    return any(rev.contains_answer(c["content"], answer) for c in chunks)
+
+
+def check_refusal(is_covered: bool, is_trap: bool) -> bool:
+    """Traps must be refused (not covered). Answerable questions must be answered (covered)."""
+    return (not is_covered) if is_trap else is_covered
+
+
+def run_checks(question: dict, is_covered: bool, citations: list[dict], chunks: list[dict]) -> dict[str, bool | None]:
+    """All code checks for one answer. Checks that don't apply to a trap are None."""
+    trap = question["type"] == "trap"
+    return {
+        "refusal": check_refusal(is_covered, trap),
+        "right_policy": None if trap else check_right_policy(citations, question["gold_policy"]),
+        "quote_real": None if trap else check_quote_real(citations, chunks),
+        "page_real": None if trap else check_page_real(citations, chunks),
+        "cites_answer": None if trap else check_cites_answer(citations, chunks, question["answer"]),
+        "context_recall": None if trap else check_context_recall(chunks, question["answer"]),
+    }
+
+
+CHECKS = ("refusal", "right_policy", "quote_real", "page_real", "cites_answer", "context_recall")
+
+
+# --- embeddings ---
+
+def cached_vectors(texts: list[str]) -> tuple[dict[str, list[float]], list[str]]:
+    """Return ({text: vector}, missing texts) from the saved query embeddings. No API call."""
+    saved = {
+        r["question"]: r["vector"]
+        for r in read_jsonl(rev.EMBEDDINGS_PATH)
+        if (r["model"], r["dim"]) == (EMBED_MODEL, EMBED_DIM)
+    }
+    return {t: saved[t] for t in texts if t in saved}, [t for t in texts if t not in saved]
+
+
+def embed_missing() -> None:
+    """Embed the questions with no saved embedding (Gemini, free tier) and save them."""
+    questions = read_jsonl(QUESTIONS_PATH)
+    _, missing = cached_vectors([q["question"] for q in questions])
+    print(f"{len(missing)} embeddings missing; embedding with {EMBED_MODEL}.")
+    rev.get_embeddings(missing)
+
+
+# --- cost and tokens ---
+
+def cost_usd(provider: str, model: str, tokens_in: int, tokens_out: int) -> float | None:
+    """Cost in USD from the PRICES table, or None if the model has no price."""
+    price = PRICES.get((provider, model))
+    if price is None:
+        return None
+    return (tokens_in * price[0] + tokens_out * price[1]) / 1_000_000
+
+
+def estimate_tokens(prompts: list[str]) -> dict:
+    """Rough token estimate for the generator and judge calls of one run."""
+    n = len(prompts)
+    gen_in = sum(len(p) // CHARS_PER_TOKEN for p in prompts)
+    return {
+        "calls_generator": n,
+        "calls_judge": n,
+        "generator_in": gen_in,
+        "generator_out": n * EST_GEN_OUT,
+        "judge_in": n * EST_JUDGE_IN,
+        "judge_out": n * EST_JUDGE_OUT,
+    }
+
+
+def estimate_cost(est: dict, gen: tuple[str, str], judge: tuple[str, str]) -> float | None:
+    g = cost_usd(*gen, est["generator_in"], est["generator_out"])
+    j = cost_usd(*judge, est["judge_in"], est["judge_out"])
+    return None if g is None or j is None else g + j
+
+
+# --- run ---
+
+def check_judge_differs() -> None:
+    """Stop if the judge is the generator's own model. The simulator role isn't used here."""
+    if os.getenv("ALLOW_SAME_MODELS") != "1" and resolve("llm") == resolve("judge"):
+        raise SystemExit("Generator and judge use the same model. Set JUDGE_PROVIDER/JUDGE_MODEL or ALLOW_SAME_MODELS=1.")
+
+
+def prompt_hash() -> str:
+    return sha256(PROMPT.encode())
+
+
+def load_questions() -> list[dict]:
+    rows = read_jsonl(QUESTIONS_PATH)
+    if not rows:
+        raise SystemExit(f"No questions. Run the questions command first ({QUESTIONS_PATH}).")
+    return rows
+
+
+def require_vectors(questions: list[dict]) -> dict[str, list[float]]:
+    """Return the saved vectors, or stop with the list of questions that have none. Calls no API."""
+    vectors, missing = cached_vectors([q["question"] for q in questions])
+    if missing:
+        raise SystemExit(
+            f"{len(missing)} questions have no saved embedding in {rev.EMBEDDINGS_PATH}. No answer was generated.\n  "
+            + "\n  ".join(missing)
+            + "\nEmbed them first (Gemini free tier): python -m src.evals.generation_eval embed"
+        )
+    return vectors
+
+
+def dry_run() -> dict:
+    """Show the number of calls and a token estimate without calling any generator or judge."""
+    from src.retrieval import search as srch
+    from src.retrieval import bm25
+
+    questions = load_questions()
+    vectors, missing = cached_vectors([q["question"] for q in questions])
+    gen, judge = resolve("llm"), resolve("judge")
+    prompts, searched = [], 0
+    bm25.get_index()
+    for q in questions:
+        if q["question"] in vectors:
+            chunks = srch.search(q["question"], mode=MODE, top_k=TOP_K, query_vector=vectors[q["question"]])
+            prompts.append(build_prompt(q["question"], chunks))
+            searched += 1
+    if prompts:  # questions without an embedding: assume the average prompt
+        avg = sum(map(len, prompts)) // len(prompts)
+        prompts += [PROMPT + "x" * avg] * len(missing)
+    est = estimate_tokens(prompts)
+    cost = estimate_cost(est, gen, judge)
+    print(f"{len(questions)} questions, mode {MODE}, top {TOP_K}. Prompts built from the real chunks for {searched}.")
+    print(f"Missing query embeddings: {len(missing)}" + ("".join(f"\n  {m}" for m in missing)))
+    print(f"Generator {'/'.join(gen)} effort {resolve_effort('llm') or 'default'}: {est['calls_generator']} calls, "
+          f"~{est['generator_in']} tokens in, ~{est['generator_out']} out")
+    print(f"Judge {'/'.join(judge)} effort {resolve_effort('judge') or 'default'}: {est['calls_judge']} calls, "
+          f"~{est['judge_in']} tokens in, ~{est['judge_out']} out")
+    print("Estimated cost: " + (f"${cost:.3f} (PRICES table in the module; check current prices)" if cost is not None else "no price for these models"))
+    return {**est, "missing": len(missing), "cost_usd": cost}
+
+
+def summarize_checks(rows: list[dict]) -> dict[str, dict]:
+    """Per check: how many passed of how many it applies to."""
+    out = {}
+    for name in CHECKS:
+        vals = [r["checks"][name] for r in rows if r["checks"].get(name) is not None]
+        out[name] = {"passed": sum(vals), "of": len(vals)}
+    return out
+
+
+def run(allow_dirty: bool = False) -> dict:
+    questions = load_questions()
+    vectors = require_vectors(questions)  # before any generator call
+    check_judge_differs()
+    commit, changed = rev.git_state()
+    if changed and not allow_dirty:
+        raise SystemExit("Uncommitted changes (commit them or pass --allow-dirty):\n  " + "\n  ".join(changed))
+    from src.retrieval import bm25
+
+    bm25.get_index()  # build the index before timing
+    gen = resolve("llm")
+    results = []
+    t_start = time.perf_counter()
+    for i, q in enumerate(questions, start=1):
+        r = ask_detailed(q["question"], mode=MODE, top_k=TOP_K, query_vector=vectors[q["question"]])
+        chunks = [
+            {"id": c.id, "doc_name": c.doc_name, "page_number": c.page_number, "content": c.content, "sources": c.sources}
+            for c in r.chunks
+        ]
+        citations = [c.model_dump() for c in r.answer.citations]
+        results.append({
+            "id": q["id"],
+            "type": q["type"],
+            "question": q["question"],
+            "is_covered": r.answer.is_covered_in_context,
+            "answer": r.answer.answer,
+            "citations": citations,
+            "chunks": chunks,
+            "tokens_in": r.input_tokens,
+            "tokens_out": r.output_tokens,
+            "latency_ms": r.latency_ms,
+            "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks),
+        })
+        print(f"{i}/{len(questions)} {q['id']} {q['type']}")
+    wall_s = round(time.perf_counter() - t_start, 1)
+
+    chunks_all = rev.load_chunks()
+    chunks_hash = sha256(json.dumps(chunks_all, ensure_ascii=False).encode())
+    chunks_file = rev.save_chunk_snapshot(chunks_hash)
+    now = datetime.now(timezone.utc)
+    run_id = f"{now:%Y%m%dT%H%M%S%fZ}-generation"
+    tin = sum(r["tokens_in"] or 0 for r in results)
+    tout = sum(r["tokens_out"] or 0 for r in results)
+    record = {
+        "run_id": run_id,
+        "time": now.isoformat(timespec="seconds"),
+        "schema": SCHEMA,
+        "commit": commit,
+        "dirty": bool(changed),
+        "method": MODE,
+        "top_k": TOP_K,
+        "generator": {"provider": gen[0], "model": gen[1], "effort": resolve_effort("llm") or "default"},
+        "judge": {"provider": resolve("judge")[0], "model": resolve("judge")[1], "effort": resolve_effort("judge") or "default"},
+        "prompt_sha256": prompt_hash(),
+        "questions_sha256": sha256(QUESTIONS_PATH.read_bytes()),
+        "questions": len(results),
+        "chunks_sha256": chunks_hash,
+        "chunks_file": chunks_file.as_posix(),
+        "checks": summarize_checks(results),
+        "tokens_in": tin,
+        "tokens_out": tout,
+        "cost_usd": cost_usd(*gen, tin, tout),
+        "latency_ms": rev.time_stats([r["latency_ms"] for r in results]),
+        "wall_s": wall_s,
+    }
+    write_jsonl(RUNS_DIR / f"{run_id}.jsonl", results)
+    append_jsonl(RUNS_LOG, record)
+    print_summary(record)
+    return record
+
+
+def print_summary(record: dict) -> None:
+    print(f"\nRun {record['run_id']}  ({record['questions']} questions)")
+    for name, v in record["checks"].items():
+        print(f"  {name:15} {v['passed']}/{v['of']}")
+    cost = record["cost_usd"]
+    print(f"tokens {record['tokens_in']} in, {record['tokens_out']} out; cost " + (f"${cost:.4f}" if cost is not None else "n/a")
+          + f"; latency median {record['latency_ms']['median']} ms, p95 {record['latency_ms']['p95']} ms")
+
+
+def latest_run_id() -> str:
+    runs = read_jsonl(RUNS_LOG)
+    if not runs:
+        raise SystemExit(f"No runs in {RUNS_LOG}.")
+    return runs[-1]["run_id"]
+
+
+def load_run(run_id: str) -> list[dict]:
+    rows = read_jsonl(RUNS_DIR / f"{run_id}.jsonl")
+    if not rows:
+        raise SystemExit(f"No run file for {run_id} in {RUNS_DIR}.")
+    return rows
+
+
+# --- human grades ---
+
+def graded_ids(run_id: str, grades: list[dict]) -> set[str]:
+    return {g["question_id"] for g in grades if g["run_id"] == run_id}
+
+
+def todo_grades(rows: list[dict], run_id: str, grades: list[dict]) -> list[dict]:
+    """Answers of the run with no grade yet. Makes `grade` resumable."""
+    done = graded_ids(run_id, grades)
+    return [r for r in rows if r["id"] not in done]
+
+
+def grade(run_id: str | None = None, ask=input, out=print) -> None:
+    """Show each answer and record a grade. Saved after each answer; run again to resume."""
+    run_id = run_id or latest_run_id()
+    rows = load_run(run_id)
+    qmap = {q["id"]: q for q in load_questions()}
+    todo = todo_grades(rows, run_id, read_jsonl(GRADES_PATH))
+    out(f"Run {run_id}: {len(todo)} of {len(rows)} answers to grade.")
+    for n, r in enumerate(todo, start=1):
+        q = qmap[r["id"]]
+        out(f"\n=== {n}/{len(todo)}  {r['id']}  {r['type']} ===")
+        out(q["question"])
+        if r["type"] == "trap":
+            out("\nTRAP: no policy answers this. Grade correct if the answer refuses.")
+        else:
+            out(f"\n--- answer sentence ({', '.join(q['gold_policy'])}) ---\n{q['answer']}")
+        for i, c in enumerate(r["chunks"], start=1):
+            out(f"\n--- chunk {i}: {c['doc_name']} side {c['page_number']} ---\n{c['content']}")
+        out(f"\n--- answer (covered={r['is_covered']}) ---\n{r['answer']}")
+        for c in r["citations"]:
+            out(f"  cites {c['doc_name']} side {c['page_number']}: \"{c['quote']}\"")
+        while True:
+            a = ask("\n[c]orrect  [p]artly  [w]rong  [q]uit: ").strip().lower()
+            if a == "q":
+                return
+            if a in ("c", "p", "w"):
+                g = {"c": "correct", "p": "partly", "w": "wrong"}[a]
+                note = ask("note (needed unless correct): ").strip() if g != "correct" else ""
+                if g != "correct" and not note:
+                    out("A note is needed for partly and wrong.")
+                    continue
+                append_jsonl(GRADES_PATH, {
+                    "question_id": r["id"], "run_id": run_id, "grade": g, "note": note,
+                    "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                })
+                break
+    out("\nAll answers graded.")
+
+
+# --- judge ---
+
+class JudgeGrade(BaseModel):
+    """The judge's grade for one answer."""
+
+    grade: Literal["correct", "partly", "wrong"]
+    reason: str = Field(description="One sentence")
+
+
+def judge_prompt(q: dict, r: dict) -> str:
+    """The judge sees the question, the answer sentence as reference, and the answer with its citations."""
+    if r["type"] == "trap":
+        ref = "No policy answers this question. The answer is correct only if it refuses (says the policies do not cover or mention it)."
+    else:
+        ref = f"Reference sentence from the policy (the correct information): {q['answer']}"
+    cites = "; ".join(f"{c['doc_name']} side {c['page_number']}: \"{c['quote']}\"" for c in r["citations"]) or "none"
+    return (
+        "Grade an answer from an insurance policy assistant.\n"
+        "correct = states what the reference says, with no wrong or invented claims.\n"
+        "partly = right in part, or right but with an extra wrong or unsupported claim, or too vague.\n"
+        "wrong = contradicts the reference, answers something else, or refuses when the reference answers it.\n\n"
+        f"Question: {q['question']}\n{ref}\n\n"
+        f"Assistant said it was covered by the excerpts: {r['is_covered']}\n"
+        f"Assistant answer: {r['answer']}\nCitations: {cites}"
+    )
+
+
+def judge_file(run_id: str) -> Path:
+    return RUNS_DIR / f"{run_id}.judge.jsonl"
+
+
+def judge(run_id: str | None = None, call=generate_structured_usage) -> None:
+    """Grade the run's answers with the judge LLM (paid). Saved after each answer; resumable."""
+    check_judge_differs()
+    run_id = run_id or latest_run_id()
+    rows = load_run(run_id)
+    qmap = {q["id"]: q for q in load_questions()}
+    path = judge_file(run_id)
+    done = {j["question_id"] for j in read_jsonl(path)}
+    provider, model = resolve("judge")
+    for r in rows:
+        if r["id"] in done:
+            continue
+        g, tin, tout = call(judge_prompt(qmap[r["id"]], r), JudgeGrade, role="judge", temperature=0.0)
+        append_jsonl(path, {
+            "question_id": r["id"], "run_id": run_id, "grade": g.grade, "reason": g.reason,
+            "tokens_in": tin, "tokens_out": tout, "provider": provider, "model": model,
+        })
+        print(f"{r['id']} {g.grade}")
+
+
+# --- report ---
+
+def agreement(human: dict[str, str], judged: dict[str, str]) -> dict:
+    """Exact-match share between human and judge grades, and the list of disagreements."""
+    ids = sorted(set(human) & set(judged))
+    diff = [(i, human[i], judged[i]) for i in ids if human[i] != judged[i]]
+    return {"n": len(ids), "match": len(ids) - len(diff), "share": (len(ids) - len(diff)) / len(ids) if ids else None, "disagreements": diff}
+
+
+def right_policy_misses(rows: list[dict]) -> list[str]:
+    """Answerable questions whose answer cites a policy other than the gold one."""
+    return [r["id"] for r in rows if r["checks"].get("right_policy") is False]
+
+
+def report(run_id: str | None = None, out=print) -> None:
+    run_id = run_id or latest_run_id()
+    record = next(r for r in read_jsonl(RUNS_LOG) if r["run_id"] == run_id)
+    rows = load_run(run_id)
+    print_summary_to(record, out)
+    miss = right_policy_misses(rows)
+    out("Right-policy failures (check whether the answer is still correct): " + (", ".join(miss) or "none"))
+    for r in rows:
+        failed = [k for k, v in r["checks"].items() if v is False]
+        if failed:
+            out(f"  {r['id']} {r['type']}: failed {', '.join(failed)}")
+
+    human = {g["question_id"]: g["grade"] for g in read_jsonl(GRADES_PATH) if g["run_id"] == run_id}
+    if human:
+        counts = {g: sum(v == g for v in human.values()) for g in GRADES}
+        out(f"\nHuman grades ({len(human)} of {len(rows)}): " + ", ".join(f"{g} {n}" for g, n in counts.items()))
+    jrows = read_jsonl(judge_file(run_id))
+    if jrows:
+        judged = {j["question_id"]: j["grade"] for j in jrows}
+        jin, jout = sum(j["tokens_in"] or 0 for j in jrows), sum(j["tokens_out"] or 0 for j in jrows)
+        jc = cost_usd(jrows[0]["provider"], jrows[0]["model"], jin, jout)
+        out(f"Judge grades ({len(judged)}): " + ", ".join(f"{g} {sum(v == g for v in judged.values())}" for g in GRADES)
+            + f"; tokens {jin} in, {jout} out; cost " + (f"${jc:.4f}" if jc is not None else "n/a"))
+        if human:
+            a = agreement(human, judged)
+            out(f"Judge vs human: {a['match']} of {a['n']} exact matches" + (f" ({a['share']:.0%})" if a["share"] is not None else ""))
+            for i, h, j in a["disagreements"]:
+                reason = next(x["reason"] for x in jrows if x["question_id"] == i)
+                out(f"  {i}: human {h}, judge {j}. {reason}")
+
+
+def print_summary_to(record: dict, out) -> None:
+    out(f"Run {record['run_id']}  commit {record['commit'][:7]}{' (dirty)' if record['dirty'] else ''}")
+    g = record["generator"]
+    out(f"generator {g['provider']}/{g['model']} effort {g['effort']}; prompt {record['prompt_sha256'][:10]}")
+    for name, v in record["checks"].items():
+        out(f"  {name:15} {v['passed']}/{v['of']}")
+    cost = record["cost_usd"]
+    out(f"tokens {record['tokens_in']} in, {record['tokens_out']} out; generator cost " + (f"${cost:.4f}" if cost is not None else "n/a")
+        + f"; latency median {record['latency_ms']['median']} ms, p95 {record['latency_ms']['p95']} ms")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m src.evals.generation_eval", description="Generation evaluation.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("questions", help="write data/generation_eval.jsonl once (no API call)")
+    sub.add_parser("embed", help="embed the questions that have no saved embedding (Gemini)")
+    p = sub.add_parser("run", help="answer all questions and run the code checks (paid generator calls)")
+    p.add_argument("--dry-run", action="store_true", help="show the number of calls and a token estimate, call nothing")
+    p.add_argument("--allow-dirty", action="store_true")
+    for name, text in (("grade", "grade the answers by hand"), ("judge", "grade the answers with the judge LLM (paid)"), ("report", "summarise a run")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("--run", metavar="RUN_ID", help="default: the latest run")
+    args = parser.parse_args(argv)
+
+    if args.command == "questions":
+        make_questions()
+    elif args.command == "embed":
+        embed_missing()
+    elif args.command == "run":
+        dry_run() if args.dry_run else run(args.allow_dirty)
+    elif args.command == "grade":
+        grade(args.run)
+    elif args.command == "judge":
+        judge(args.run)
+    else:
+        report(args.run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

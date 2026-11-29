@@ -42,15 +42,7 @@ class AskResult:
     output_tokens: int | None  # includes reasoning tokens
 
 
-def ask_detailed(question: str, mode: str = "hybrid", top_k: int = 5) -> AskResult:
-    """Run retrieval + grounded generation and return the answer, chunks, latency and token counts."""
-    t0 = time.perf_counter()
-    chunks = search(question, mode=mode, top_k=top_k)
-    context = "\n\n".join(
-        f"[{c.doc_name} | side {c.page_number}]\n{c.content}" for c in chunks
-    )
-
-    prompt = f"""You are an insurance policy assistant.
+PROMPT = """You are an insurance policy assistant.
 Answer ONLY using the policy excerpts below. If the excerpts do not contain enough
 information to answer reliably, set is_covered_in_context=false and state that it is not found in the policy excerpts.
 
@@ -58,6 +50,24 @@ Policy excerpts:
 {context}
 
 Question: {question}"""
+
+
+def build_prompt(question: str, chunks: list[RetrievedChunk]) -> str:
+    """Return the generator prompt for a question and its retrieved chunks."""
+    context = "\n\n".join(f"[{c.doc_name} | side {c.page_number}]\n{c.content}" for c in chunks)
+    return PROMPT.format(context=context, question=question)
+
+
+def ask_detailed(
+    question: str, mode: str = "hybrid", top_k: int = 5, query_vector: list[float] | None = None
+) -> AskResult:
+    """Run retrieval + grounded generation and return the answer, chunks, latency and token counts.
+
+    Pass query_vector to reuse a saved query embedding instead of calling the embedding API.
+    """
+    t0 = time.perf_counter()
+    chunks = search(question, mode=mode, top_k=top_k, query_vector=query_vector)
+    prompt = build_prompt(question, chunks)
 
     answer, tokens_in, tokens_out = generate_structured_usage(
         prompt, RagAnswer, role="llm", temperature=0.0
