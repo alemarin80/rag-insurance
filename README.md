@@ -220,6 +220,21 @@ The following table shows scorer version 2 on 53 `dev` questions:
   - Against `vector` and `bm25` alone on the reworded wording, it's ahead too (+0.067 and +0.043), but neither difference is measurable.
 - Fusion found fewer extra answers than the different misses promised: `hybrid_bm25` still misses 9 reworded questions in the top 5, against 11 for each side alone.
 
+### Table-aware extraction (step 2a)
+
+The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. All 118 tables are now written as `Omfattes: ... Omfattes ikke: ...` ([spec](docs/specs/step2a-table-extraction.md)). The chunking didn't change: still 209 chunks.
+
+The following table shows nDCG@5 on 53 `dev` questions, before and after:
+
+| Method | Original wording | Reworded wording |
+| :--- | :--- | :--- |
+| `vector` | 0.726 to 0.699 | 0.662 to 0.622 |
+| `hybrid` | 0.737 to 0.710 | 0.662 to 0.622 |
+| `bm25` | 0.830 to 0.822 | 0.686 to 0.696 |
+| `hybrid_bm25` | 0.842 to 0.820 | 0.728 to 0.697 |
+
+None of the 8 differences is measurable: every 95% interval includes 0. Retrieval scoring can't show the gain, because the answer sentence was in the chunk before too, only next to items from the other column. The gain should show in the answers, which step 6 measures.
+
 ### What changed since the pilot
 
 The [pilot](docs/reports/step0-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
