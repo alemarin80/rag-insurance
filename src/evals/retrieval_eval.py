@@ -8,6 +8,7 @@ Spec: docs/specs/step0-retrieval-eval.md
 Usage:
     python -m src.evals.retrieval_eval generate
     python -m src.evals.retrieval_eval check [--split test|dev|all]
+    python -m src.evals.retrieval_eval answers
     python -m src.evals.retrieval_eval run --mode vector|hybrid|bm25|hybrid_bm25 [--split dev|test]
         [--wording original|reworded] [--baseline RUN_ID] [--allow-dirty]
 """
@@ -31,7 +32,7 @@ from pydantic import BaseModel
 
 from src.ingestion.db import get_conn
 from src.ingestion.extract import EXTRACTION
-from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE
+from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE, CHUNKING
 from src.llm import EMBED_DIM, EMBED_MODEL, generate_structured, resolve
 from src.retrieval import bm25
 from src.retrieval.search import CANDIDATES, MODES, RRF_K, embed_query, search
@@ -42,6 +43,8 @@ RUNS_LOG = Path("results/retrieval_runs.jsonl")
 RUNS_DIR = Path("results/runs")
 CHUNKS_DIR = Path("results/chunks")
 PDF_DIR = Path("data/policies")
+# The chunks the questions were written from (per-page chunks of 1,200 characters, before step 2a).
+SOURCE_SNAPSHOT = "f035c85de730feb9531c605f78ea49c9e472efef7a7a80bf3063e0d32ba23d5d"
 
 SEED = 42
 PER_TYPE = 30
@@ -111,6 +114,14 @@ def save_chunk_snapshot(chunks_hash: str) -> Path:
         keys = ("id", "doc_name", "page_number", "chunk_index", "content")
         write_jsonl(path, [dict(zip(keys, r)) for r in rows])
     return path
+
+
+def load_source_chunks() -> list[dict]:
+    """Return the chunks the questions were written from, read from a saved snapshot."""
+    path = CHUNKS_DIR / f"{SOURCE_SNAPSHOT}.jsonl"
+    if not path.exists():
+        raise SystemExit(f"Source chunk snapshot {path} not found.")
+    return read_jsonl(path)
 
 
 def page_id(chunk: dict) -> str:
@@ -198,7 +209,7 @@ def group_by_page(chunks: list[dict]) -> dict[str, list[dict]]:
 
 
 def source_text(question: dict, pages: dict[str, list[dict]]) -> str | None:
-    """Return the text of the chunk the question was made from, if it still exists."""
+    """Return the text of the chunk the question was made from, if it is in the source snapshot."""
     for c in pages.get(question["gold_pages"][0], []):
         if c["chunk_index"] == question["source_chunk"]:
             return c["content"]
@@ -216,7 +227,7 @@ def check(split: str = "test") -> None:
     questions = read_jsonl(QUESTIONS_PATH)
     if not questions:
         raise SystemExit(f"No questions. Run generate first ({QUESTIONS_PATH}).")
-    pages = group_by_page(load_chunks())
+    pages = group_by_page(load_source_chunks())
     todo = [q for q in questions if not q["checked"] and split in (q["split"], "all")]
     for n, q in enumerate(todo, start=1):
         print(f"\n=== {n}/{len(todo)}  {q['id']}  {q['type']} ===")
@@ -270,6 +281,19 @@ def normalize(text: str) -> str:
 
 def contains_answer(chunk_text: str, answer: str) -> bool:
     return normalize(answer) in normalize(chunk_text)
+
+
+def missing_answers(questions: list[dict], chunks: list[dict]) -> list[dict]:
+    """Return the questions whose answer sentence is in no chunk. They can only score 0."""
+    return [q for q in questions if q.get("answer") and not any(contains_answer(c["content"], q["answer"]) for c in chunks)]
+
+
+def print_missing(questions: list[dict], chunks: list[dict]) -> list[dict]:
+    lost = missing_answers(questions, chunks)
+    print(f"Answer check: {len(lost)} of {len(questions)} answer sentences are in no chunk.")
+    for q in lost:
+        print(f"  {q['id']} ({q['split']}): {q['answer']}")
+    return lost
 
 
 def score_ranking(correct: list[bool]) -> dict[str, float]:
@@ -364,9 +388,10 @@ def run(
     if unchecked:
         print(f"Warning: {unchecked} of {len(questions)} questions in '{split}' are not hand-checked.")
     chunks = load_chunks()
+    print_missing([q for q in read_jsonl(QUESTIONS_PATH) if not q["dropped"]], chunks)
     texts = {q["id"]: question_text(q, wording) for q in questions}
     if wording == "reworded":
-        pages = group_by_page(chunks)
+        pages = group_by_page(load_source_chunks())
         copying = [q["id"] for q in questions if q.get("reworded") and copies_source(q["reworded"], source_text(q, pages) or "")]
         if copying:
             raise SystemExit(f"Reworded text repeats {COPY_WORDS}+ source words for: " + ", ".join(copying))
@@ -417,7 +442,7 @@ def run(
         "method": mode,
         "scorer": SCORER,
         "extraction": EXTRACTION,
-        "chunking": {"size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
+        "chunking": {"method": CHUNKING, "size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
         "embedding": {"model": None, "dim": None} if mode == "bm25" else {"model": EMBED_MODEL, "dim": EMBED_DIM},
         **({"bm25": bm25.SETTINGS} if uses_bm25 else {}),
         **({"rrf": {"k": RRF_K, "candidates": CANDIDATES}} if mode == "hybrid_bm25" else {}),
@@ -466,6 +491,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("generate", help="write the question file once (paid LLM calls)")
     p = sub.add_parser("check", help="hand-check questions")
     p.add_argument("--split", choices=("test", "dev", "all"), default="test")
+    sub.add_parser("answers", help="list answer sentences that no chunk contains")
     p = sub.add_parser("run", help="score one retrieval method")
     p.add_argument("--mode", choices=MODES, required=True)
     p.add_argument("--split", choices=("dev", "test"), default="dev")
@@ -479,6 +505,8 @@ def main(argv: list[str] | None = None) -> None:
         generate()
     elif args.command == "check":
         check(args.split)
+    elif args.command == "answers":
+        print_missing([q for q in read_jsonl(QUESTIONS_PATH) if not q["dropped"]], load_chunks())
     else:
         run(args.mode, args.split, args.baseline, args.allow_dirty, args.wording)
 

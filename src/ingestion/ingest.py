@@ -1,8 +1,8 @@
 """Ingests insurance policy PDFs into Postgres with pgvector embeddings.
 
 Reads all `.pdf` files from `data/policies/`, extracts text page-by-page using
-PyMuPDF (two-column cover tables written per column, see `extract.py`), splits
-text into overlapping character chunks, generates
+PyMuPDF (two-column cover tables written per column, see `extract.py`), joins
+each PDF's pages and cuts the text at sentence ends into chunks of at most 1,200 characters, generates
 `RETRIEVAL_DOCUMENT` embeddings (EMBED_DIM dims) via the Gemini API, and stores chunks, page
 metadata, and embeddings in the `chunks` table (with a generated Norwegian
 `tsvector` column for hybrid search).
@@ -13,6 +13,7 @@ Usage:
 
 import re
 import time
+from bisect import bisect_right
 from pathlib import Path
 from google import genai
 from google.genai import types
@@ -23,6 +24,7 @@ from src.llm import EMBED_MODEL, EMBED_DIM
 client = genai.Client()
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 200
+CHUNKING = "sentences-1200-200"  # logged with each run; earlier runs cut every 1,200 characters per page
 BATCH = 50
 BATCH_PAUSE = 35  # seconds; the free tier embeds at most 100 texts per minute
 
@@ -92,13 +94,71 @@ def embed_batch(texts: list[str]) -> list[list[float]]:
     assert len(vecs) == len(texts), f"Got {len(vecs)} embeddings for {len(texts)} texts"
     return vecs
 
+def _joined(sentences: list[int], parts: list[str]) -> int:
+    return sum(len(parts[i]) for i in sentences) + max(len(sentences) - 1, 0)
+
+
+def chunk_sentences(sentences: list[str]) -> list[tuple[int, str]]:
+    """Group sentences into chunks. Return (index of the first sentence, text) per chunk.
+
+    Sentences are added until the next one would pass CHUNK_SIZE. The next chunk
+    starts with the last sentences of the previous one, up to CHUNK_OVERLAP characters.
+    A sentence longer than CHUNK_SIZE is cut by characters.
+    """
+    chunks: list[tuple[int, str]] = []
+    current: list[int] = []
+
+    def flush():
+        if current:
+            chunks.append((current[0], " ".join(sentences[i] for i in current)))
+
+    for i, sentence in enumerate(sentences):
+        if len(sentence) > CHUNK_SIZE:
+            flush()
+            current = []
+            chunks += [(i, piece) for piece in chunk_text(sentence)]
+            continue
+        if current and _joined(current + [i], sentences) > CHUNK_SIZE:
+            flush()
+            tail: list[int] = []
+            for j in reversed(current):
+                if _joined([j, *tail], sentences) > CHUNK_OVERLAP:
+                    break
+                tail.insert(0, j)
+            while tail and _joined([*tail, i], sentences) > CHUNK_SIZE:
+                tail.pop(0)
+            current = tail
+        current.append(i)
+    flush()
+    return chunks
+
+
+def chunk_document(pages: list[str]) -> list[tuple[int, str]]:
+    """Return (page_number, content) per chunk. A chunk is cited by the page where it starts."""
+    texts = [" ".join(p.split()) for p in pages]
+    starts, pos = [], 0
+    for t in texts:
+        starts.append(pos)
+        pos += len(t) + 1
+    full = " ".join(texts)
+    sentences = split_sentences(full)
+    offsets, pos = [], 0
+    for s in sentences:
+        pos = full.find(s, pos)
+        offsets.append(pos)
+        pos += len(s)
+    out = []
+    for first, content in chunk_sentences(sentences):
+        out.append((bisect_right(starts, offsets[first]), content))
+    return out
+
+
 def build_rows(pdfs: list[Path]) -> list[tuple[str, int, int, str]]:
     """Return (doc_name, page_number, chunk_index, content) for every chunk."""
     rows = []
     for pdf in pdfs:
-        for page_idx, text in enumerate(document_pages(pdf), start=1):
-            for c_idx, chunk in enumerate(chunk_text(text)):
-                rows.append((pdf.name, page_idx, c_idx, chunk))
+        for c_idx, (page, chunk) in enumerate(chunk_document(document_pages(pdf))):
+            rows.append((pdf.name, page, c_idx, chunk))
     return rows
 
 
