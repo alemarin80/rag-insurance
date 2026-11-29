@@ -2,7 +2,7 @@
 
 This repository builds a retrieval-augmented generation (RAG) pipeline over Norwegian insurance policy terms (*forsikringsvilkår*) without an orchestration framework, and improves its retrieval one measured step at a time. Each change gets a spec, a score on a fixed set of questions, and a written verdict, including when the change shows no measurable gain. It is for engineers who want a small, readable example of evaluation-first RAG work: hybrid retrieval, citation-grounded answers, and a retrieval evaluation that needs no LLM judge.
 
-After the Quickstart, you can ask policy questions through an API and score retrieval with the committed questions.
+To run it, see [Quickstart](#quickstart): you can ask policy questions through an API and score retrieval with the committed questions.
 
 This repository doesn't include a web UI, authentication, or the policy PDFs.
 
@@ -37,167 +37,6 @@ The top row is the pipeline. The blue row is the simulation and evaluation scrip
 - **Keyword query:** The keyword side uses `plainto_tsquery`, which requires every query word to match, after stemming and without stop words. On the retrieval questions it matched 2 of 53, so the ranking comes almost only from the vector side (see [Search methods](#search-methods)).
 - **Reranker:** Only the retrieval evaluation uses one (`hybrid_bm25_rerank`, step 5). The API passes the top 5 chunks straight to the generator.
 - **Embeddings:** Always Gemini at 768 dimensions, so the vector index doesn't change when you switch the generator or the judge.
-
-## Choose providers and models
-
-The generator, the judge, and the simulator can each use Gemini, OpenAI, or Anthropic. Set these variables in `.env`:
-
-| Variable | Purpose |
-| :--- | :--- |
-| `LLM_PROVIDER`, `LLM_MODEL` | Answer generation. If unset, the provider is `openai` and the model is the provider default in `src/llm.py`. |
-| `JUDGE_PROVIDER`, `JUDGE_MODEL` | LLM judge that scores answers. |
-| `SIM_PROVIDER`, `SIM_MODEL` | Simulator that writes the eval questions and plays the simulated users. |
-| `LLM_EFFORT`, `JUDGE_EFFORT`, `SIM_EFFORT` | Reasoning effort per role: `minimal`, `low`, `medium`, `high`, or `default` (the provider's own default). The defaults are `low` for the generator and the simulator and `default` for the judge. |
-
-If you leave a role's provider unset, it falls back to `LLM_PROVIDER`. The model falls back to `LLM_MODEL` only when the provider is the same, otherwise to the provider default in `src/llm.py`.
-
-The docstring of `src/llm.py` lists suggested models and marks which ones the smoke test has run. Use a judge from a different provider than the generator to avoid self-preference bias. `run_eval` and `simulate_users` refuse to start when any two of the three roles (generator, judge, simulator) use the same provider and model. To allow it on purpose, set `ALLOW_SAME_MODELS=1`. Embeddings always use Gemini, so a Gemini API key is required in every setup.
-
-The effort setting maps to `reasoning.effort` for OpenAI reasoning models (`gpt-5*`, `o*`) and to `thinking_level` for Gemini. Anthropic and `gpt-4*` models ignore it. A lower effort cuts latency and cost, and it can lower answer quality, so keep the judge at `default` unless you have measured the effect.
-
-## Quickstart
-
-Before you begin, make sure you have:
-
-- Docker with Compose
-- Python 3.10 or later
-- A Gemini API key (embeddings), plus a key for each other provider you choose
-- Norwegian insurance policy PDFs
-
-To run the pipeline:
-
-1. Start Postgres:
-
-   ```bash
-   docker compose up -d
-   ```
-
-1. Create a virtual environment and install the dependencies:
-
-   ```bash
-   python3 -m venv venv && source venv/bin/activate
-   pip install -r requirements.txt
-   ```
-
-1. Create a `.env` file in the repository root:
-
-   ```bash
-   DATABASE_URL=postgresql://rag:rag@localhost:5432/insurance_rag
-   GEMINI_API_KEY=GEMINI_KEY
-   OPENAI_API_KEY=OPENAI_KEY
-   LLM_PROVIDER=openai
-   LLM_MODEL=gpt-5-mini
-   JUDGE_PROVIDER=gemini
-   JUDGE_MODEL=gemini-4-hydrogen
-   SIM_PROVIDER=openai
-   SIM_MODEL=gpt-5-nano
-   ```
-
-   Replace `GEMINI_KEY` and `OPENAI_KEY` with your API keys. Add `ANTHROPIC_API_KEY` if you use Anthropic.
-
-1. Copy your PDF files into `data/policies/`, then ingest them:
-
-   ```bash
-   python -m src.ingestion.ingest
-   ```
-
-1. Confirm that the `chunks` table has rows:
-
-   ```bash
-   python -m src.ops.data status
-   ```
-
-1. Score retrieval with the committed questions. The run calls no LLM, only the Gemini API for the query embeddings:
-
-   ```bash
-   python -m src.evals.retrieval_eval run --mode hybrid_bm25 --wording reworded
-   ```
-
-   The questions were written from five specific policy PDFs, whose file names are in `data/retrieval_eval.jsonl`. With other PDFs, `python -m src.evals.retrieval_eval answers` lists the answer sentences that no chunk contains, and those questions score 0.
-
-1. Optional: run the [old end-to-end evaluation](#old-end-to-end-evaluation). It makes paid LLM calls for the answers and the judge:
-
-   ```bash
-   python -m src.evals.run_eval
-   ```
-
-1. Optional: start the API. Skip this step if you only run evals, because `run_eval` calls the pipeline directly:
-
-   ```bash
-   uvicorn src.api.app:app --reload
-   ```
-
-1. Optional: confirm that the API is up. The response is `{"status":"ok"}`:
-
-   ```bash
-   curl http://localhost:8000/health
-   ```
-
-## Build the data
-
-Run these commands from the repository root with the virtual environment active.
-
-### Build
-
-After you change the PDFs, the chunking or `EMBED_MODEL`, run:
-
-```bash
-python -m src.ingestion.ingest           # replace all chunks
-python -m src.evals.retrieval_eval answers  # answer sentences still found?
-```
-
-The ingest computes all embeddings before it replaces the table, and it reuses the stored vector of any chunk whose text didn't change. The retrieval questions in `data/retrieval_eval.jsonl` are committed: don't regenerate them, because later runs compare with earlier ones on the same questions.
-
-The old end-to-end evaluation has its own questions. To regenerate them after a change, run:
-
-```bash
-python -m src.ops.data reset eval_set --yes
-python -m src.evals.run_eval
-```
-
-### Check
-
-To see row counts, chunks per PDF and whether the eval set exists, run:
-
-```bash
-python -m src.ops.data status
-```
-
-### Reset
-
-`reset` only deletes and asks for confirmation (`--yes` skips it). Choose a command:
-
-| Command | Deletes |
-| :--- | :--- |
-| `python -m src.ops.data reset chunks` | All chunks |
-| `python -m src.ops.data reset eval_logs` | All eval runs |
-| `python -m src.ops.data reset user_feedback` | Simulated feedback |
-| `python -m src.ops.data reset user_feedback --include-real` | All feedback |
-| `python -m src.ops.data reset eval_set` | `data/eval_set.json` |
-| `python -m src.ops.data reset chunks eval_logs eval_set` | All three |
-
-### Start over
-
-After you change `EMBED_DIM`, run these commands, then [Build](#build). They delete the whole database, including real feedback:
-
-```bash
-docker compose down -v
-docker compose up -d
-```
-
-## Test your setup
-
-Run the unit tests. They don't call any LLM API, but the code creates a Gemini client when it loads, so `GEMINI_API_KEY` must be set. Any value works for the unit tests. GitHub Actions runs the same command on every push (`.github/workflows/ci.yml`):
-
-```bash
-GEMINI_API_KEY=dummy python -m pytest -v
-```
-
-To check that each provider and model works, run the live smoke test. It costs a few cents. Add `--e2e` to include one full RAG question with judging:
-
-```bash
-python -m tests.smoke_llm --e2e
-```
 
 ## Retrieval improvement
 
@@ -343,6 +182,167 @@ Its flaws:
 - Recall@5 counts only the exact source page, the flaw that scorer version 2 fixed.
 - 15 answerable questions measure only very large differences.
 - The judge has no reference answer, and its scores aren't checked against human grades.
+
+## Quickstart
+
+Before you begin, make sure you have:
+
+- Docker with Compose
+- Python 3.10 or later
+- A Gemini API key (embeddings), plus a key for each other provider you choose
+- Norwegian insurance policy PDFs
+
+To run the pipeline:
+
+1. Start Postgres:
+
+   ```bash
+   docker compose up -d
+   ```
+
+1. Create a virtual environment and install the dependencies:
+
+   ```bash
+   python3 -m venv venv && source venv/bin/activate
+   pip install -r requirements.txt
+   ```
+
+1. Create a `.env` file in the repository root:
+
+   ```bash
+   DATABASE_URL=postgresql://rag:rag@localhost:5432/insurance_rag
+   GEMINI_API_KEY=GEMINI_KEY
+   OPENAI_API_KEY=OPENAI_KEY
+   LLM_PROVIDER=openai
+   LLM_MODEL=gpt-5-mini
+   JUDGE_PROVIDER=gemini
+   JUDGE_MODEL=gemini-4-hydrogen
+   SIM_PROVIDER=openai
+   SIM_MODEL=gpt-5-nano
+   ```
+
+   Replace `GEMINI_KEY` and `OPENAI_KEY` with your API keys. Add `ANTHROPIC_API_KEY` if you use Anthropic. To use other providers or models, see [Choose providers and models](#choose-providers-and-models).
+
+1. Copy your PDF files into `data/policies/`, then ingest them:
+
+   ```bash
+   python -m src.ingestion.ingest
+   ```
+
+1. Confirm that the `chunks` table has rows:
+
+   ```bash
+   python -m src.ops.data status
+   ```
+
+1. Score retrieval with the committed questions. The run calls no LLM, only the Gemini API for the query embeddings:
+
+   ```bash
+   python -m src.evals.retrieval_eval run --mode hybrid_bm25 --wording reworded
+   ```
+
+   The questions were written from five specific policy PDFs, whose file names are in `data/retrieval_eval.jsonl`. With other PDFs, `python -m src.evals.retrieval_eval answers` lists the answer sentences that no chunk contains, and those questions score 0.
+
+1. Optional: run the [old end-to-end evaluation](#old-end-to-end-evaluation). It makes paid LLM calls for the answers and the judge:
+
+   ```bash
+   python -m src.evals.run_eval
+   ```
+
+1. Optional: start the API. Skip this step if you only run evals, because `run_eval` calls the pipeline directly:
+
+   ```bash
+   uvicorn src.api.app:app --reload
+   ```
+
+1. Optional: confirm that the API is up. The response is `{"status":"ok"}`:
+
+   ```bash
+   curl http://localhost:8000/health
+   ```
+
+## Choose providers and models
+
+The generator, the judge, and the simulator can each use Gemini, OpenAI, or Anthropic. Set these variables in `.env`:
+
+| Variable | Purpose |
+| :--- | :--- |
+| `LLM_PROVIDER`, `LLM_MODEL` | Answer generation. If unset, the provider is `openai` and the model is the provider default in `src/llm.py`. |
+| `JUDGE_PROVIDER`, `JUDGE_MODEL` | LLM judge that scores answers. |
+| `SIM_PROVIDER`, `SIM_MODEL` | Simulator that writes the eval questions and plays the simulated users. |
+| `LLM_EFFORT`, `JUDGE_EFFORT`, `SIM_EFFORT` | Reasoning effort per role: `minimal`, `low`, `medium`, `high`, or `default` (the provider's own default). The defaults are `low` for the generator and the simulator and `default` for the judge. |
+
+If you leave a role's provider unset, it falls back to `LLM_PROVIDER`. The model falls back to `LLM_MODEL` only when the provider is the same, otherwise to the provider default in `src/llm.py`.
+
+The docstring of `src/llm.py` lists suggested models and marks which ones the smoke test has run. Use a judge from a different provider than the generator to avoid self-preference bias. `run_eval` and `simulate_users` refuse to start when any two of the three roles (generator, judge, simulator) use the same provider and model. To allow it on purpose, set `ALLOW_SAME_MODELS=1`. Embeddings always use Gemini, so a Gemini API key is required in every setup.
+
+The effort setting maps to `reasoning.effort` for OpenAI reasoning models (`gpt-5*`, `o*`) and to `thinking_level` for Gemini. Anthropic and `gpt-4*` models ignore it. A lower effort cuts latency and cost, and it can lower answer quality, so keep the judge at `default` unless you have measured the effect.
+
+## Build the data
+
+Run these commands from the repository root with the virtual environment active.
+
+### Build
+
+After you change the PDFs, the chunking or `EMBED_MODEL`, run:
+
+```bash
+python -m src.ingestion.ingest           # replace all chunks
+python -m src.evals.retrieval_eval answers  # answer sentences still found?
+```
+
+The ingest computes all embeddings before it replaces the table, and it reuses the stored vector of any chunk whose text didn't change. The retrieval questions in `data/retrieval_eval.jsonl` are committed: don't regenerate them, because later runs compare with earlier ones on the same questions.
+
+The old end-to-end evaluation has its own questions. To regenerate them after a change, run:
+
+```bash
+python -m src.ops.data reset eval_set --yes
+python -m src.evals.run_eval
+```
+
+### Check
+
+To see row counts, chunks per PDF and whether the eval set exists, run:
+
+```bash
+python -m src.ops.data status
+```
+
+### Reset
+
+`reset` only deletes and asks for confirmation (`--yes` skips it). Choose a command:
+
+| Command | Deletes |
+| :--- | :--- |
+| `python -m src.ops.data reset chunks` | All chunks |
+| `python -m src.ops.data reset eval_logs` | All eval runs |
+| `python -m src.ops.data reset user_feedback` | Simulated feedback |
+| `python -m src.ops.data reset user_feedback --include-real` | All feedback |
+| `python -m src.ops.data reset eval_set` | `data/eval_set.json` |
+| `python -m src.ops.data reset chunks eval_logs eval_set` | All three |
+
+### Start over
+
+After you change `EMBED_DIM`, run these commands, then [Build](#build). They delete the whole database, including real feedback:
+
+```bash
+docker compose down -v
+docker compose up -d
+```
+
+## Test your setup
+
+Run the unit tests. They don't call any LLM API, but the code creates a Gemini client when it loads, so `GEMINI_API_KEY` must be set. Any value works for the unit tests. GitHub Actions runs the same command on every push (`.github/workflows/ci.yml`):
+
+```bash
+GEMINI_API_KEY=dummy python -m pytest -v
+```
+
+To check that each provider and model works, run the live smoke test. It costs a few cents. Add `--e2e` to include one full RAG question with judging:
+
+```bash
+python -m tests.smoke_llm --e2e
+```
 
 ## Next steps
 
