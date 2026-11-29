@@ -248,18 +248,19 @@ def test_run_hybrid_bm25_logs_both_settings(env, monkeypatch):
     assert record["rrf"] == {"k": 60, "candidates": 30}
 
 
-def test_run_rerank_logs_model_and_versions(env, monkeypatch):
+@pytest.mark.parametrize("mode", ["hybrid_bm25_rerank", "hybrid_bm25_rerank_gte"])
+def test_run_rerank_logs_model_and_versions(mode, env, monkeypatch):
     make_questions()
     monkeypatch.setattr(ev.bm25, "get_index", lambda: None)
     warm = MagicMock()
     monkeypatch.setattr(ev, "warm_reranker", warm)
     info = {"model": "m", "revision": "abc", "sentence-transformers": "1", "torch": "2", "candidates": 20}
-    monkeypatch.setattr(ev, "rerank_info", lambda: info)
-    record = ev.run("hybrid_bm25_rerank")
-    warm.assert_called_once()
+    monkeypatch.setattr(ev, "rerank_info", lambda m: info if m == mode else None)
+    record = ev.run(mode)
+    warm.assert_called_once_with(mode)
     assert record["rerank"] == info
     assert record["bm25"] == ev.bm25.SETTINGS
-    assert record["method"] == "hybrid_bm25_rerank"
+    assert record["method"] == mode
 
 
 def test_run_other_modes_do_not_load_the_reranker(env, monkeypatch):

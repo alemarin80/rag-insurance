@@ -1,4 +1,4 @@
-"""Unit tests for the hybrid_bm25_rerank search mode, with a fake scorer. No model, no API, no database."""
+"""Unit tests for the rerank search modes (bge and gte), with a fake scorer. No model, no API, no database."""
 
 from unittest.mock import MagicMock
 
@@ -6,6 +6,8 @@ import pytest
 
 from src.retrieval import search as search_module
 from src.retrieval.search import RetrievedChunk
+
+RERANK_MODES = ["hybrid_bm25_rerank", "hybrid_bm25_rerank_gte"]
 
 
 def chunk(i: int) -> RetrievedChunk:
@@ -30,54 +32,60 @@ def use_scores(monkeypatch, scores):
     """Fake scorer: scores[i] is the score of chunk i. Records the pairs it was given."""
     calls = []
 
-    def scorer(pairs):
-        calls.append(pairs)
+    def scorer(pairs, mode="hybrid_bm25_rerank"):
+        calls.append((mode, pairs))
         return [scores[int(text.split()[1])] for _, text in pairs]
 
     monkeypatch.setattr(search_module, "_cross_encoder_scores", scorer)
     return calls
 
 
-def test_rerank_orders_candidates_by_score(monkeypatch, candidates):
+@pytest.mark.parametrize("mode", RERANK_MODES)
+def test_rerank_orders_candidates_by_score(mode, monkeypatch, candidates):
     use_scores(monkeypatch, {1: 0.1, 2: 0.9, 3: 0.5, 4: 0.7, 5: 0.2})
-    found = search_module.search("spm", mode="hybrid_bm25_rerank", top_k=5, query_vector=[0.1])
+    found = search_module.search("spm", mode=mode, top_k=5, query_vector=[0.1])
     assert [c.id for c in found] == [2, 4, 3, 5, 1]
     assert [c.score for c in found] == [0.9, 0.7, 0.5, 0.2, 0.1]
 
 
-def test_rerank_keeps_input_order_on_ties(monkeypatch, candidates):
+@pytest.mark.parametrize("mode", RERANK_MODES)
+def test_rerank_keeps_input_order_on_ties(mode, monkeypatch, candidates):
     use_scores(monkeypatch, {1: 0.5, 2: 0.9, 3: 0.5, 4: 0.9, 5: 0.5})
-    found = search_module.search("spm", mode="hybrid_bm25_rerank", top_k=5, query_vector=[0.1])
+    found = search_module.search("spm", mode=mode, top_k=5, query_vector=[0.1])
     assert [c.id for c in found] == [2, 4, 1, 3, 5]
 
 
-def test_rerank_returns_only_candidates_and_cuts_at_top_k(monkeypatch, candidates):
+@pytest.mark.parametrize("mode", RERANK_MODES)
+def test_rerank_returns_only_candidates_and_cuts_at_top_k(mode, monkeypatch, candidates):
     use_scores(monkeypatch, {1: 0.1, 2: 0.2, 3: 0.3, 4: 0.4, 5: 0.5})
-    found = search_module.search("spm", mode="hybrid_bm25_rerank", top_k=3, query_vector=[0.1])
+    found = search_module.search("spm", mode=mode, top_k=3, query_vector=[0.1])
     assert [c.id for c in found] == [5, 4, 3]
     assert {c.id for c in found} <= set(range(1, 6))
 
 
-def test_rerank_takes_20_candidates_and_scores_question_with_each_text(monkeypatch, candidates):
+@pytest.mark.parametrize("mode", RERANK_MODES)
+def test_rerank_takes_20_candidates_and_scores_question_with_each_text(mode, monkeypatch, candidates):
     calls = use_scores(monkeypatch, {i: 0.0 for i in range(1, 6)})
-    search_module.search("Hva er egenandelen?", mode="hybrid_bm25_rerank", top_k=5, query_vector=[0.1])
+    search_module.search("Hva er egenandelen?", mode=mode, top_k=5, query_vector=[0.1])
     assert candidates["top_k"] == search_module.RERANK_CANDIDATES == 20
-    assert calls == [[("Hva er egenandelen?", f"tekst {i}") for i in range(1, 6)]]
+    assert calls == [(mode, [("Hva er egenandelen?", f"tekst {i}") for i in range(1, 6)])]
 
 
-def test_rerank_with_no_candidates_skips_the_scorer(monkeypatch, candidates):
+@pytest.mark.parametrize("mode", RERANK_MODES)
+def test_rerank_with_no_candidates_skips_the_scorer(mode, monkeypatch, candidates):
     monkeypatch.setattr(search_module, "_hybrid_bm25", lambda q, v, k: [])
     scorer = MagicMock()
     monkeypatch.setattr(search_module, "_cross_encoder_scores", scorer)
-    assert search_module.search("spm", mode="hybrid_bm25_rerank", query_vector=[0.1]) == []
+    assert search_module.search("spm", mode=mode, query_vector=[0.1]) == []
     scorer.assert_not_called()
 
 
-def test_rerank_embeds_only_without_a_saved_vector(monkeypatch, candidates):
+@pytest.mark.parametrize("mode", RERANK_MODES)
+def test_rerank_embeds_only_without_a_saved_vector(mode, monkeypatch, candidates):
     use_scores(monkeypatch, {i: 0.0 for i in range(1, 6)})
-    search_module.search("spm", mode="hybrid_bm25_rerank", query_vector=[0.1])
+    search_module.search("spm", mode=mode, query_vector=[0.1])
     search_module.embed_query.assert_not_called()
-    search_module.search("spm", mode="hybrid_bm25_rerank")
+    search_module.search("spm", mode=mode)
     search_module.embed_query.assert_called_once()
 
 
@@ -86,3 +94,20 @@ def test_importing_search_does_not_import_torch():
 
     assert "torch" not in sys.modules
     assert "sentence_transformers" not in sys.modules
+
+
+def test_each_rerank_mode_has_its_own_pinned_model():
+    models = search_module.RERANK_MODELS
+    assert set(models) == set(RERANK_MODES) <= set(search_module.MODES)
+    assert models["hybrid_bm25_rerank_gte"] == (
+        "Alibaba-NLP/gte-multilingual-reranker-base",
+        "9ba3cad4568fc0c9299265c963d1eb11df23840d",
+    )
+    assert models["hybrid_bm25_rerank"][1] == "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+
+
+@pytest.mark.parametrize("mode", RERANK_MODES)
+def test_rerank_passes_its_mode_to_the_scorer(mode, monkeypatch, candidates):
+    calls = use_scores(monkeypatch, {i: 0.0 for i in range(1, 6)})
+    search_module.search("spm", mode=mode, query_vector=[0.1])
+    assert [m for m, _ in calls] == [mode]
