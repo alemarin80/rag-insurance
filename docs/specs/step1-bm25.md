@@ -1,6 +1,6 @@
 # Step 1: BM25 alone
 
-Status: approved 2026-11-28.
+Status: approved 2026-11-28. Done 2026-11-28: `bm25` leads `vector` by +0.104 nDCG@5 on the original wording and +0.024 on the reworded wording, neither measurable; the two miss different questions. See `docs/reports/retrieval-steps.md`, "BM25 word search (step 1)".
 
 ## Goal
 

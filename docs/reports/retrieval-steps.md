@@ -1,10 +1,23 @@
-# Retrieval steps: details
+# Retrieval steps 1 to 5: details
 
-This report holds the details of each chunk change and of the reranker in the [retrieval improvement plan](../plan.md): what changed, chunk counts and nDCG@5 before and after. For the summary of all steps, see [Score history](../../README.md#score-history) in the README.
+This report holds the details of each retrieval step in the [retrieval improvement plan](../plan.md): what changed, chunk counts and nDCG@5 before and after. Steps 1 and 4 add a search method; their full tables are in the README, and the sections below summarize them. For the summary of all steps, see [Score history](../../README.md#score-history) in the README. The evaluation itself (step 0) is in its [spec](../specs/step0-retrieval-eval.md).
 
 All numbers are scorer version 2 on the 53 `dev` questions. A difference is measurable only if its 95% bootstrap interval excludes 0.
 
+## BM25 word search (step 1)
+
+`bm25` is BM25 word search over the chunk text, using `bm25s` with a Norwegian stemmer, kept in memory ([spec](../specs/step1-bm25.md)). It replaces nothing: it is a new search method, scored on the starting chunks (209).
+
+| Wording | `vector` | `bm25` | Difference (95% interval) |
+| :--- | ---: | ---: | :--- |
+| Original | 0.726 | 0.830 | +0.104 (-0.008 to +0.213), not measurable |
+| Reworded | 0.662 | 0.686 | +0.024 (-0.106 to +0.154), not measurable |
+
+The copied words in the original questions favor `bm25`. On the reworded wording the two are level, but they miss different questions: 11 each in the top 5, only 4 the same. That is the case for combining them in step 4. All metrics: README, [Search methods compared](../../README.md#search-methods-compared-starting-chunks).
+
 ## Table-aware extraction (step 2a)
+
+Step 2a fixed a bug: it changes what the chunks say, not how search works. It is scored to check that the fix did no harm; the scorer can't see its gain (see below). The README score history therefore shows steps 2a and 2b as one row.
 
 The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. Step 2a writes all 118 tables as `Omfattes: ... Omfattes ikke: ...` ([spec](../specs/step2a-table-extraction.md)). The chunking didn't change: still 209 chunks.
 
@@ -74,6 +87,17 @@ None of the 8 differences is measurable: every 95% interval includes 0. The wide
 - Near-copies stay: the same paragraph cut at different points in two policies. 41 pairs share at least half their 5-word runs, and 4 share 90% or more. Merging them would lose text. MMR or a reranker (step 5) can handle them later.
 
 Known flaw: a question about one policy can now be answered from a row whose first source is another policy. The text is the same and `sources` lists both, but the retrieval scorer doesn't check sources. Step 6 checks that an answer cites the question's policy.
+
+## Hybrid with BM25 (step 4)
+
+`hybrid_bm25` merges the `vector` and `bm25` rankings with Reciprocal Rank Fusion, as `hybrid` does with PostgreSQL keyword search ([spec](../specs/step4-hybrid-bm25.md)). Scored on the starting chunks, against `hybrid`:
+
+| Wording | `hybrid` | `hybrid_bm25` | Better / worse questions | Difference (95% interval) |
+| :--- | ---: | ---: | :--- | :--- |
+| Original | 0.737 | 0.842 | 13 / 2 | +0.105 (+0.036 to +0.178), measurable |
+| Reworded | 0.662 | 0.728 | 14 / 5 | +0.067 (-0.021 to +0.156), not measurable |
+
+It is the first measurable gain, and the `test` questions confirm it on the original wording (+0.125). Fusion found fewer extra answers than the different misses promised: it still misses 9 reworded questions in the top 5, against 11 for each side alone. It is the API default (plan step 12). All metrics: README, [Search methods compared](../../README.md#search-methods-compared-starting-chunks).
 
 ## Reranker (step 5)
 

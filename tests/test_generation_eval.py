@@ -218,7 +218,7 @@ def test_answer_model_allows_only_retrieved_files():
 
 
 def test_ask_detailed_restricts_citations_to_retrieved_files(monkeypatch):
-    chunks = [SimpleNamespace(doc_name="bil.pdf", page_number=1, content="x")]
+    chunks = [SimpleNamespace(doc_name="bil.pdf", page_number=1, content="x", sources=[])]
     monkeypatch.setattr(rag, "search", lambda *a, **k: chunks)
     seen = {}
 

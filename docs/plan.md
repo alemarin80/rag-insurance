@@ -6,7 +6,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | :---: | :--- | :--- |
 | 0 | Retrieval-only evaluation ([spec](specs/step0-retrieval-eval.md)). Done: `vector` and `hybrid` scored | Queries, once |
 | 1 | BM25 alone, using `bm25s` with a Norwegian stemmer ([spec](specs/step1-bm25.md)). Done: level with `vector` on reworded questions, misses different ones | No |
-| 2a | Table-aware extraction: two-column tables (`Omfattes` / `Omfattes ikke`) written as labeled text instead of mixed columns ([spec](specs/step2a-table-extraction.md)). Done: no measurable change in retrieval | All chunks |
+| 2a | Bug fix, table-aware extraction: two-column tables (`Omfattes` / `Omfattes ikke`) written as labeled text instead of mixed columns ([spec](specs/step2a-table-extraction.md)). Done: no measurable change in retrieval | All chunks |
 | 2b | Sentence chunking (regular expression, from an audit of the PDFs), chunks allowed to cross pages ([spec](specs/step2b-sentence-chunking.md)). Done: 183 chunks, none under 300 characters, no measurable change in retrieval | All chunks |
 | 3 | Identical chunks stored once, with every source page ([spec](specs/step3-duplicate-chunks.md)). Done: 164 rows from 183, no embedding calls, no measurable change in retrieval | No |
 | 4 | Hybrid with Reciprocal Rank Fusion (BM25 and dense) ([spec](specs/step4-hybrid-bm25.md)). Done: `hybrid_bm25`, ahead of `hybrid` on both wordings, measurable only on the original | No |
@@ -19,6 +19,18 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 11 | Answer language: prompt line and a `language` check, checks version 3 ([spec](specs/step11-answer-language.md)). Done: `q033` back in Norwegian, 20 of 20 pass; human grades 17 correct, 2 partly, 1 wrong | No |
 | 12 | API default: `/ask` and `ask()` use `hybrid_bm25`, the best mode without the 20-second reranker. The BM25 index is built at startup | No |
 | End | Score the `test` questions once. Done: `hybrid_bm25` 0.976 / 0.871 nDCG@5 (original / reworded), measurably ahead of `hybrid` and `vector` on the original wording. The reranker shows no measurable gain on `test` | Queries, once |
+
+## Part 2: production concerns
+
+Part 1 measured search and answers. Part 2 adds what a service needs around them. Same rules: a spec, approval, code, a run and a README result per step.
+
+| Step | Change | Cost |
+| :---: | :--- | :--- |
+| 13 | Guardrails: input checks (prompt injection, off-topic, personal data) and output checks (citations, language) in `ask()` and `/ask`, scored on a committed attack and normal set ([spec](specs/step13-guardrails.md)). Done: rules block 7 of 10 injections and mask 8 of 8; with the classifier 10 of 10 and 7 of 7 off-topic, no false blocks | Under $0.01 per run |
+| 14 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression | $0 |
+| 15 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report | About $0.02 |
+| 16 | Infrastructure as code: Terraform for the API and Postgres, validated and planned locally, no deploy | $0 |
+| 17 | Write-up: a short article on what was measured and what didn't help | $0 |
 
 ## Rules
 
