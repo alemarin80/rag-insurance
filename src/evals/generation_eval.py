@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from src.evals import retrieval_eval as rev
 from src.evals.retrieval_eval import append_jsonl, normalize, read_jsonl, sha256, write_jsonl
 from src.ingestion.contexts import context_in_use
-from src.generation.rag import PROMPT, RagAnswer, ask_detailed, build_prompt
+from src.generation.rag import HEADER, PROMPT, RagAnswer, ask_detailed, build_prompt
 from src.llm import (
     EMBED_DIM,
     EMBED_MODEL,
@@ -57,7 +57,12 @@ GRADES = ("correct", "partly", "wrong")
 SCHEMA = 1
 # Version 2 (2026-11-29): right_policy accepts any policy that contains the answer sentence,
 # and a quote shortened with "..." counts if its parts appear in order in one chunk.
-CHECKS_VERSION = 2
+# Version 3 (2026-11-30): adds the language check (step 11).
+CHECKS_VERSION = 3
+
+# Common short words, to tell an English answer from a Norwegian one (step 11).
+ENGLISH_WORDS = {"the", "and", "is", "you", "of", "to", "not", "in", "for", "are", "this", "be", "it", "that", "with", "if"}
+NORWEGIAN_WORDS = {"og", "er", "ikke", "som", "det", "du", "av", "til", "på", "med", "en", "et", "har", "kan", "at", "om"}
 
 # Hand-written traps: the policies are about home, travel and car insurance.
 NEW_TRAPS = [
@@ -223,12 +228,27 @@ def check_refusal(is_covered: bool, is_trap: bool) -> bool:
     return (not is_covered) if is_trap else is_covered
 
 
+def looks_english(text: str) -> bool:
+    """True if the text has at least 3 common English words and more of them than common Norwegian words."""
+    words = re.findall(r"[a-zæøå]+", text.lower())
+    en = sum(w in ENGLISH_WORDS for w in words)
+    no = sum(w in NORWEGIAN_WORDS for w in words)
+    return en >= 3 and en > no
+
+
+def check_language(question: str, answer: str) -> bool:
+    """The answer is not English when the question is Norwegian (all questions here are Norwegian)."""
+    return looks_english(question) or not looks_english(answer)
+
+
 def run_checks(
-    question: dict, is_covered: bool, citations: list[dict], chunks: list[dict], policies: list[str] | None = None
+    question: dict, is_covered: bool, citations: list[dict], chunks: list[dict], policies: list[str] | None = None,
+    answer: str | None = None,
 ) -> dict[str, bool | None]:
     """All code checks for one answer. Checks that don't apply to a trap are None.
 
     policies: the policies that contain the answer sentence (default: the question's gold policy).
+    answer: the answer text, for the language check (None without it).
     """
     trap = question["type"] == "trap"
     policies = question["gold_policy"] if policies is None else policies
@@ -239,10 +259,11 @@ def run_checks(
         "page_real": None if trap else check_page_real(citations, chunks),
         "cites_answer": None if trap else check_cites_answer(citations, chunks, question["answer"]),
         "context_recall": None if trap else check_context_recall(chunks, question["answer"]),
+        "language": None if answer is None else check_language(question["question"], answer),
     }
 
 
-CHECKS = ("refusal", "right_policy", "quote_real", "page_real", "cites_answer", "context_recall")
+CHECKS = ("refusal", "right_policy", "quote_real", "page_real", "cites_answer", "context_recall", "language")
 
 
 # --- embeddings ---
@@ -304,7 +325,8 @@ def check_judge_differs() -> None:
 
 
 def prompt_hash() -> str:
-    return sha256(PROMPT.encode())
+    """Hash of the generator prompt and its chunk header (the header is part of the hash from step 8)."""
+    return sha256((PROMPT + HEADER).encode())
 
 
 def load_questions() -> list[dict]:
@@ -400,7 +422,7 @@ def run(allow_dirty: bool = False) -> dict:
             "latency_ms": r.latency_ms,
             "answer_policies": policies,
             "other_policies": other_policy_citations(citations, policies) if q["answer"] else [],
-            "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks, policies),
+            "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks, policies, r.answer.answer),
         })
         print(f"{i}/{len(questions)} {q['id']} {q['type']}")
     wall_s = round(time.perf_counter() - t_start, 1)
@@ -457,7 +479,7 @@ def recheck(run_id: str | None = None) -> dict:
         policies = answer_policies(q["answer"], all_chunks) if q["answer"] else []
         r["answer_policies"] = policies
         r["other_policies"] = other_policy_citations(r["citations"], policies) if q["answer"] else []
-        r["checks"] = run_checks(q, r["is_covered"], r["citations"], r["chunks"], policies)
+        r["checks"] = run_checks(q, r["is_covered"], r["citations"], r["chunks"], policies, r["answer"])
     old = record.get("checks_version", 1)
     record["checks"] = summarize_checks(rows)
     if old != CHECKS_VERSION:
@@ -551,7 +573,13 @@ class JudgeGrade(BaseModel):
     reason: str = Field(description="One sentence")
 
 
-JUDGE_VERSIONS = (1, 2)  # 2 adds the policy passage that contains the answer sentence
+JUDGE_VERSIONS = (1, 2, 3)  # 2 adds the policy passage that contains the answer sentence; 3 a looser trap rule (step 10)
+TRAP_RULE = "No policy answers this question. The answer is correct only if it refuses (says the policies do not cover or mention it)."
+TRAP_RULE_V3 = (
+    "No policy answers this question. The answer is correct if it makes no claim about coverage and says that the policies "
+    "or the excerpts don't cover, mention or answer it. Saying the information isn't in the excerpts counts as a refusal. "
+    "It is wrong if it states a coverage rule or an amount as fact."
+)
 
 
 def reference_passage(q: dict, all_chunks: list[dict]) -> str | None:
@@ -564,13 +592,14 @@ def reference_passage(q: dict, all_chunks: list[dict]) -> str | None:
     return None if pick is None else f"[{pick['doc_name']} side {pick['page_number']}]\n{pick['content']}"
 
 
-def judge_prompt(q: dict, r: dict, passage: str | None = None) -> str:
+def judge_prompt(q: dict, r: dict, passage: str | None = None, version: int = 2) -> str:
     """The judge sees the question, the answer sentence as reference, and the answer with its citations.
 
-    Version 2 also passes the policy passage around the answer sentence.
+    Version 2 also passes the policy passage around the answer sentence. Version 3 is
+    version 2 with TRAP_RULE_V3 for trap questions.
     """
     if r["type"] == "trap":
-        ref = "No policy answers this question. The answer is correct only if it refuses (says the policies do not cover or mention it)."
+        ref = TRAP_RULE_V3 if version >= 3 else TRAP_RULE
     else:
         ref = f"Reference sentence from the policy (the correct information): {q['answer']}"
         if passage:
@@ -587,12 +616,28 @@ def judge_prompt(q: dict, r: dict, passage: str | None = None) -> str:
     )
 
 
-def judge_file(run_id: str, version: int = 1) -> Path:
-    return RUNS_DIR / (f"{run_id}.judge.jsonl" if version == 1 else f"{run_id}.judge-v{version}.jsonl")
+def judge_file(run_id: str, version: int = 1, votes: int = 1, pass_no: int = 1) -> Path:
+    """Judge grades file. Majority files (votes > 1) get "-x<votes>", and later passes "-p<pass>"."""
+    name = f"{run_id}.judge" if version == 1 else f"{run_id}.judge-v{version}"
+    if votes > 1:
+        name += f"-x{votes}" + (f"-p{pass_no}" if pass_no > 1 else "")
+    return RUNS_DIR / f"{name}.jsonl"
 
 
-def judge(run_id: str | None = None, call=generate_structured_usage, version: int = 2) -> None:
-    """Grade the run's answers with the judge LLM (paid). Saved after each answer; resumable."""
+def majority(grades: list[str]) -> str:
+    """The grade most votes share. With no majority (all votes different, or a tie), "partly"."""
+    counts = {g: grades.count(g) for g in set(grades)}
+    best = max(counts.values())
+    top = [g for g, n in counts.items() if n == best]
+    return top[0] if len(top) == 1 else "partly"
+
+
+def judge(run_id: str | None = None, call=generate_structured_usage, version: int = 2, votes: int = 1, pass_no: int = 1) -> None:
+    """Grade the run's answers with the judge LLM (paid). Saved after each answer; resumable.
+
+    With votes > 1, the judge is called that many times per answer and the grade is the
+    majority (see majority()). Each line then also keeps every vote (step 9).
+    """
     check_judge_differs()
     run_id = run_id or latest_run_id()
     rows = load_run(run_id)
@@ -601,7 +646,7 @@ def judge(run_id: str | None = None, call=generate_structured_usage, version: in
     if version >= 2:
         record = next(x for x in read_jsonl(RUNS_LOG) if x["run_id"] == run_id)
         all_chunks = read_jsonl(Path(record["chunks_file"]))
-    path = judge_file(run_id, version)
+    path = judge_file(run_id, version, votes, pass_no)
     done = {j["question_id"] for j in read_jsonl(path)}
     provider, model = resolve("judge")
     for r in rows:
@@ -609,12 +654,23 @@ def judge(run_id: str | None = None, call=generate_structured_usage, version: in
             continue
         q = qmap[r["id"]]
         passage = reference_passage(q, all_chunks) if version >= 2 else None
-        g, tin, tout = call(judge_prompt(q, r, passage), JudgeGrade, role="judge", temperature=0.0)
-        append_jsonl(path, {
-            "question_id": r["id"], "run_id": run_id, "judge_version": version, "grade": g.grade, "reason": g.reason,
-            "tokens_in": tin, "tokens_out": tout, "provider": provider, "model": model,
-        })
-        print(f"{r['id']} {g.grade}")
+        prompt = judge_prompt(q, r, passage, version)
+        cast = []
+        for _ in range(votes):
+            g, tin, tout = call(prompt, JudgeGrade, role="judge", temperature=0.0)
+            cast.append({"grade": g.grade, "reason": g.reason, "tokens_in": tin, "tokens_out": tout})
+        if votes == 1:
+            line = {"grade": cast[0]["grade"], "reason": cast[0]["reason"], "tokens_in": cast[0]["tokens_in"], "tokens_out": cast[0]["tokens_out"]}
+        else:
+            grade = majority([v["grade"] for v in cast])
+            line = {
+                "grade": grade,
+                "reason": next((v["reason"] for v in cast if v["grade"] == grade), cast[0]["reason"]),
+                "tokens_in": sum(v["tokens_in"] or 0 for v in cast), "tokens_out": sum(v["tokens_out"] or 0 for v in cast),
+                "votes": cast,
+            }
+        append_jsonl(path, {"question_id": r["id"], "run_id": run_id, "judge_version": version, **line, "provider": provider, "model": model})
+        print(f"{r['id']} {line['grade']}" + (f" ({', '.join(v['grade'] for v in cast)})" if votes > 1 else ""))
 
 
 # --- report ---
@@ -655,19 +711,25 @@ def report(run_id: str | None = None, out=print) -> None:
         out(f"\nHuman grades ({len(human)} of {len(rows)}): " + ", ".join(f"{g} {n}" for g, n in counts.items()))
     for version in JUDGE_VERSIONS:
         report_judge(run_id, version, human, out)
+    for path in sorted(RUNS_DIR.glob(f"{run_id}.judge-v*-x*.jsonl")):
+        report_judge(run_id, 0, human, out, path=path)
 
 
-def report_judge(run_id: str, version: int, human: dict[str, str], out) -> None:
-    jrows = read_jsonl(judge_file(run_id, version))
+def report_judge(run_id: str, version: int, human: dict[str, str], out, path: Path | None = None) -> None:
+    jrows = read_jsonl(path or judge_file(run_id, version))
     if jrows:
         judged = {j["question_id"]: j["grade"] for j in jrows}
         jin, jout = sum(j["tokens_in"] or 0 for j in jrows), sum(j["tokens_out"] or 0 for j in jrows)
         jc = cost_usd(jrows[0]["provider"], jrows[0]["model"], jin, jout)
-        out(f"\nJudge v{version} grades ({len(judged)}): " + ", ".join(f"{g} {sum(v == g for v in judged.values())}" for g in GRADES)
+        label = f"v{version}" if path is None else path.name.removeprefix(f"{run_id}.judge-").removesuffix(".jsonl")
+        split = [j["question_id"] for j in jrows if len({v["grade"] for v in j.get("votes", [])}) > 1]
+        if path is not None:
+            out(f"\nJudge {label}: votes split on " + (", ".join(split) or "none"))
+        out(f"\nJudge {label} grades ({len(judged)}): " + ", ".join(f"{g} {sum(v == g for v in judged.values())}" for g in GRADES)
             + f"; tokens {jin} in, {jout} out; cost " + (f"${jc:.4f}" if jc is not None else "n/a"))
         if human:
             a = agreement(human, judged)
-            out(f"Judge v{version} vs human: {a['match']} of {a['n']} exact matches" + (f" ({a['share']:.0%})" if a["share"] is not None else ""))
+            out(f"Judge {label} vs human: {a['match']} of {a['n']} exact matches" + (f" ({a['share']:.0%})" if a["share"] is not None else ""))
             for i, h, j in a["disagreements"]:
                 reason = next(x["reason"] for x in jrows if x["question_id"] == i)
                 out(f"  {i}: human {h}, judge {j}. {reason}")
@@ -698,6 +760,8 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(name, help=text)
         p.add_argument("--run", metavar="RUN_ID", help="default: the latest run")
     sub.choices["judge"].add_argument("--version", type=int, choices=JUDGE_VERSIONS, default=2)
+    sub.choices["judge"].add_argument("--votes", type=int, default=1, help="judge calls per answer; the grade is their majority")
+    sub.choices["judge"].add_argument("--pass", dest="pass_no", type=int, default=1, help="with --votes > 1: a repeat pass into its own file")
     args = parser.parse_args(argv)
 
     if args.command == "questions":
@@ -711,7 +775,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "grade":
         grade(args.run)
     elif args.command == "judge":
-        judge(args.run, version=args.version)
+        judge(args.run, version=args.version, votes=args.votes, pass_no=args.pass_no)
     else:
         report(args.run)
 

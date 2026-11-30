@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import ValidationError
 
 from src.evals import generation_eval as ge
 from src.generation import rag
@@ -75,7 +76,7 @@ def test_refusal():
 
 
 def test_run_checks_answerable_and_trap():
-    got = ge.run_checks(q(), True, [cite()], CHUNKS)
+    got = ge.run_checks(q(), True, [cite()], CHUNKS, answer="Egenandelen er 4000 kr.")
     assert got == dict.fromkeys(ge.CHECKS, True)
     trap = ge.run_checks(q(type="trap", answer=None, gold_policy=[]), False, [], CHUNKS)
     assert trap["refusal"] is True and trap["right_policy"] is None and trap["context_recall"] is None
@@ -195,11 +196,41 @@ def test_run_logs_record_and_details(env, monkeypatch):
 
 # --- prompt refactor keeps the API prompt ---
 
-def test_build_prompt_matches_old_format():
+def test_build_prompt_labels_file_and_page_separately():
     c = SimpleNamespace(doc_name="bil.pdf", page_number=3, content="tekst")
     p = rag.build_prompt("Spm?", [c])
-    assert "Policy excerpts:\n[bil.pdf | side 3]\ntekst\n\nQuestion: Spm?" in p
+    assert "Policy excerpts:\n[Dokument: bil.pdf, side: 3]\ntekst\n\nQuestion: Spm?" in p
     assert p.startswith("You are an insurance policy assistant.")
+    assert "| side" not in p
+
+
+def test_answer_model_allows_only_retrieved_files():
+    model = rag.build_answer_model(["bil.pdf", "reise.pdf", "bil.pdf"])
+    ok = model.model_validate({"is_covered_in_context": True, "answer": "a",
+                               "citations": [{"doc_name": "bil.pdf", "page_number": 2, "quote": "q"}]})
+    assert isinstance(ok, rag.RagAnswer) and isinstance(ok.citations[0], rag.Citation)
+    with pytest.raises(ValidationError):
+        model.model_validate({"is_covered_in_context": True, "answer": "a",
+                              "citations": [{"doc_name": "bil.pdf | side 2", "page_number": 2, "quote": "q"}]})
+    enum = model.model_json_schema()["$defs"]["Citation"]["properties"]["doc_name"]["enum"]
+    assert enum == ["bil.pdf", "reise.pdf"]
+    assert rag.build_answer_model([]) is rag.RagAnswer
+
+
+def test_ask_detailed_restricts_citations_to_retrieved_files(monkeypatch):
+    chunks = [SimpleNamespace(doc_name="bil.pdf", page_number=1, content="x")]
+    monkeypatch.setattr(rag, "search", lambda *a, **k: chunks)
+    seen = {}
+
+    def fake(prompt, schema, **k):
+        seen["schema"] = schema
+        return rag.RagAnswer(is_covered_in_context=False, answer="", citations=[]), 1, 2
+
+    monkeypatch.setattr(rag, "generate_structured_usage", fake)
+    rag.ask_detailed("Spm?")
+    with pytest.raises(ValidationError):
+        seen["schema"].model_validate({"is_covered_in_context": True, "answer": "a",
+                                       "citations": [{"doc_name": "reise.pdf", "page_number": 1, "quote": "q"}]})
 
 
 def test_ask_detailed_passes_query_vector(monkeypatch):
@@ -255,6 +286,18 @@ def test_judge_v2_prompt_has_passage_and_traps_have_none():
     assert "Policy passage" not in ge.judge_prompt(q(type="trap", answer=None), t, None)
 
 
+def test_judge_v3_changes_only_the_trap_rule():
+    t = {"type": "trap", "answer": "Ikke funnet", "is_covered": False, "citations": []}
+    trap = q(type="trap", answer=None)
+    assert ge.TRAP_RULE in ge.judge_prompt(trap, t, None, 2) and ge.TRAP_RULE not in ge.judge_prompt(trap, t, None, 3)
+    assert "isn't in the excerpts counts as a refusal" in ge.judge_prompt(trap, t, None, 3)
+    assert ge.judge_prompt(trap, t) == ge.judge_prompt(trap, t, None, 1) == ge.judge_prompt(trap, t, None, 2)
+    r = {"type": "exact_lookup", "answer": "4000 kr", "is_covered": True, "citations": [cite()]}
+    passage = ge.reference_passage(q(), CHUNKS)
+    assert ge.judge_prompt(q(), r, passage, 3) == ge.judge_prompt(q(), r, passage, 2)
+    assert ge.judge_file("r1", 3, votes=3).name == "r1.judge-v3-x3.jsonl"
+
+
 def test_reference_passage_prefers_source_policy():
     chunks = [{"doc_name": "a.pdf", "page_number": 1, "content": "Svaret står her.", "sources": []},
               {"doc_name": "bil.pdf", "page_number": 9, "content": "Svaret står her.", "sources": []}]
@@ -275,6 +318,44 @@ def test_judge_resumes_and_saves_tokens(env, monkeypatch):
     assert call.call_count == 2  # the second pass finds both graded
     rows = ge.read_jsonl(ge.judge_file("r1"))
     assert [(j["question_id"], j["tokens_in"]) for j in rows] == [("q1", 400), ("t1", 400)]
+
+
+def test_majority_vote():
+    assert ge.majority(["wrong", "wrong", "wrong"]) == "wrong"
+    assert ge.majority(["correct", "wrong", "correct"]) == "correct"
+    assert ge.majority(["correct", "wrong", "partly"]) == "partly"
+    assert ge.majority(["correct", "wrong"]) == "partly"
+
+
+def test_judge_file_names_for_votes_and_passes():
+    assert ge.judge_file("r1", 2, votes=3).name == "r1.judge-v2-x3.jsonl"
+    assert ge.judge_file("r1", 2, votes=3, pass_no=2).name == "r1.judge-v2-x3-p2.jsonl"
+    assert ge.judge_file("r1", 2, votes=1, pass_no=2).name == "r1.judge-v2.jsonl"
+
+
+def test_judge_votes_keeps_each_vote_and_resumes(env, monkeypatch):
+    fake_run(env)
+    monkeypatch.setattr(ge, "check_judge_differs", lambda: None)
+    monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-nano"))
+    grades = iter(["correct", "wrong", "correct", "wrong", "partly", "correct"])
+    call = MagicMock(side_effect=lambda *a, **k: (ge.JudgeGrade(grade=next(grades), reason="r"), 400, 100))
+    ge.judge("r1", call=call, version=1, votes=3)
+    ge.judge("r1", call=call, version=1, votes=3)
+    assert call.call_count == 6  # the second pass finds both graded
+    rows = ge.read_jsonl(ge.judge_file("r1", 1, votes=3))
+    assert [j["grade"] for j in rows] == ["correct", "partly"]
+    assert [v["grade"] for v in rows[1]["votes"]] == ["wrong", "partly", "correct"]
+    assert rows[0]["tokens_in"] == 1200 and rows[0]["tokens_out"] == 300
+
+
+def test_judge_one_vote_writes_the_old_line(env, monkeypatch):
+    fake_run(env)
+    monkeypatch.setattr(ge, "check_judge_differs", lambda: None)
+    monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-nano"))
+    call = MagicMock(return_value=(ge.JudgeGrade(grade="correct", reason="ok"), 400, 100))
+    ge.judge("r1", call=call, version=1, votes=1)
+    row = ge.read_jsonl(ge.judge_file("r1"))[0]
+    assert set(row) == {"question_id", "run_id", "judge_version", "grade", "reason", "tokens_in", "tokens_out", "provider", "model"}
 
 
 def test_agreement_lists_disagreements():
@@ -316,3 +397,22 @@ def test_answer_policies_include_merged_sources():
     chunks = [{"doc_name": "a.pdf", "page_number": 1, "content": "Svaret står her.", "sources": [{"doc_name": "b.pdf", "page_number": 2}]},
               {"doc_name": "c.pdf", "page_number": 1, "content": "Noe annet.", "sources": []}]
     assert ge.answer_policies("Svaret står her.", chunks) == ["a.pdf", "b.pdf"]
+
+
+# --- language (step 11) ---
+
+def test_looks_english():
+    assert ge.looks_english("If you want an increased insurance sum, the policy says this can be agreed by stating the total value.")
+    assert not ge.looks_english("Nei. Psykisk skade regnes ikke som ulykkesskade med mindre det er en skade på kroppen.")
+    assert not ge.looks_english("Maksimalt 10 millioner kroner per skadetilfelle.")
+
+
+def test_language_check_in_run_checks():
+    nq = q(question="Gjelder forsikringen for hytta?")
+    assert ge.run_checks(nq, True, [cite()], CHUNKS, answer="Ja, det gjelder for hytta og er dekket.")["language"] is True
+    assert ge.run_checks(nq, True, [cite()], CHUNKS, answer="Yes, the cabin is covered and you are insured for this.")["language"] is False
+    assert ge.run_checks(nq, True, [cite()], CHUNKS)["language"] is None
+
+
+def test_prompt_asks_for_the_question_language():
+    assert "same language as the question" in rag.PROMPT

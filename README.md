@@ -13,7 +13,7 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
 - **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably.
 - **Chunk contexts (step 7):** an LLM-written sentence in front of each chunk, saying where it sits in the policy, changed nDCG@5 by -0.032 to -0.001: no measurable difference. It helped a question that names a point and hurt questions about the legal-aid terms that all five PDFs share. See [Chunk contexts](#chunk-contexts-step-7).
-- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. See [Answer evaluation](#answer-evaluation-step-6).
+- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. Step 8 limits citations to the retrieved file names. See [Answer evaluation](#answer-evaluation-step-6).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
@@ -276,6 +276,98 @@ So the judge still isn't a replacement for human grades. The gain from v1 to v2 
 ### Change after the first run
 
 The first version of two checks was too strict: right policy passed 4 of 15 and quote is real 10 of 15. In 8 of the 15 questions the answer sentence is in more than one policy, and the generator shortens quotes with "...". Checks version 2 accepts any policy that contains the answer sentence, and quotes whose parts appear in order. `recheck` recomputed the saved answers with no new API calls.
+
+### Citation file names (step 8)
+
+In the step 6 run, `q031` cited the document `fremtind_bil_ansvar.pdf | side 2`: the generator copied the chunk header `[fremtind_bil_ansvar.pdf | side 2]` from the prompt. The answer was right, but it failed 3 checks ([spec](docs/specs/step8-citation-doc-name.md)). Two changes in `src/generation/rag.py`:
+
+- The header labels the file and the page apart: `[Dokument: fremtind_bil_ansvar.pdf, side: 2]`.
+- The answer schema allows only the file names of the 5 retrieved chunks, as an enum in the structured output. The model can't return another name.
+
+Run `20261130T065604955892Z-generation`, against the step 6 run:
+
+| Check | Step 6 | Step 8 |
+| :--- | ---: | ---: |
+| Refusal | 19 / 20 | 19 / 20 |
+| Context recall | 14 / 15 | 14 / 15 |
+| Right policy | 13 / 15 | 14 / 15 |
+| Quote is real | 13 / 15 | 12 / 15 |
+| Page is real | 13 / 15 | 14 / 15 |
+| Cites the answer | 13 / 15 | 14 / 15 |
+
+- All citations name one of the 5 PDFs. `q031` now passes right policy, page is real and cites the answer.
+- `q066` newly fails quote is real: the quote says "ulykkestilfellet" where the policy says "ulykkestilfelle". The answer gives the same facts as before. This is a new random slip, not caused by the change.
+- Judge v2 (`gpt-5-nano`) graded 18 correct, 1 partly, 1 wrong. The only change is `t01`, from wrong to correct, the same refusal that v1 graded correct. No new human grades: no answer changed its facts.
+- Cost: $0.030 for the answers and $0.011 for the judge.
+- The bug happened once in 20 answers, so one clean run doesn't prove it's gone. The enum does: a name outside the retrieved files fails validation.
+
+### Judge majority of 3 (step 9)
+
+`gpt-5-nano` takes no temperature, so the same judge prompt can give a different grade on each call. `judge --votes 3` calls the judge 3 times per answer and keeps the majority. With 3 different votes, the grade is `partly` ([spec](docs/specs/step9-judge-majority.md)). Each line keeps all the votes.
+
+Two passes of 3 votes on the step 6 run, which has human grades (judge v2, 120 calls):
+
+| Measure | Single vote | Majority of 3 |
+| :--- | ---: | ---: |
+| Same grade in two passes | 15.9 / 20 (average over the 15 pairs of 6 votes) | 18 / 20 |
+| Agreement with the human grades | 14.8 / 20 (average of 6 votes) | 15 / 20 and 14 / 20 |
+
+- Majority grades repeat more often: 2 answers differ between the passes (`q066` and `t01`), against about 4 for single votes.
+- They don't agree more with the human grades. The single pass in step 6 got 17 of 20, but the average single vote gets 14.8: that pass was lucky.
+- Most disagreements are systematic, so a vote doesn't remove them. The judge grades the refusals of `t01` and `t03` as `partly` or `wrong` in 11 of 12 votes. The answers say the excerpts don't mention the topic, and the judge reads that as no refusal. `q092` is `correct` in all 6 votes, though the human grade is `partly`.
+- Cost: $0.072 for 120 calls, so $0.036 for one pass of 3 votes against $0.012 for one vote.
+- The next fix is the trap rule in the judge prompt, not more votes. It has to be checked on other answers than these 20, since these are the ones it would be tuned on.
+
+### Judge v3: trap rule (step 10)
+
+Judge v3 is v2 with one new rule for trap questions: an answer that says the information isn't in the excerpts counts as a refusal. It is wrong only if it states a coverage rule or an amount as fact ([spec](docs/specs/step10-judge-trap-rule.md)).
+
+The rule was written after reading the step 6 answers, so it is also measured on the step 8 answers. Those got human grades first:
+
+- 16 grades were carried over from step 6, because the answer gives the same facts.
+- 4 were graded again. `q029` is `partly`: the answer sentence (what "saksanlegg" means) is missing. `q033` is `partly`: the fact is right, but the answer is in English. `q017` is `correct`, though it adds an unrelated paragraph. `q092` stays `partly`.
+
+Agreement with the human grades, majority of 3 votes:
+
+| Answers | Judge | All 20 | Traps | Answerable | Correct trap votes |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Step 8 (held out) | v2 | 16 | 5 / 5 | 11 / 15 | 14 / 15 |
+| Step 8 (held out) | v3 | 16 | 5 / 5 | 11 / 15 | 15 / 15 |
+| Step 6 (tuned on) | v2, two passes | 15 and 14 | 3 / 5 | 12 and 11 / 15 | 9 / 15 |
+| Step 6 (tuned on) | v3 | 17 | 5 / 5 | 12 / 15 | 15 / 15 |
+
+- On the step 6 answers, v3 grades every trap refusal `correct` in all 15 votes, against 9 for v2.
+- On the held-out step 8 answers, v2 already gets the 5 traps right (14 of 15 votes). Those refusals start with "Ikke funnet i policyutdragene" more often, and the judge reads that as a refusal. So the held-out test shows no gain, and no harm.
+- The answerable questions don't change. 4 misses are the same in every pass and need another fix:
+  - `q092`: the judge doesn't see that the boat exclusion is about legal aid.
+  - `q088`: the judge calls the second home policy's limit unsupported.
+  - `q029`: the judge doesn't notice that the answer sentence is missing from a long, otherwise right answer.
+  - `q033`: the judge doesn't mark an English answer down. The prompt asks only about facts.
+- No trap answer that hints at coverage has been tested, so the looser rule isn't checked against a bad refusal.
+- `judge` still defaults to v2. With 5 traps per run, v3 is kept as an option until it shows a gain on held-out answers.
+- Cost: $0.098 for 180 calls.
+
+### Answer language (step 11)
+
+In the step 8 run, `q033` was asked in Norwegian and answered in English. Neither judge marked it down. The generator prompt now says `Write the answer in the same language as the question.` A new code check, `language`, flags an English answer to a Norwegian question. It counts common English and Norwegian words: an answer with at least 3 English words and more English than Norwegian words fails ([spec](docs/specs/step11-answer-language.md)). Checks version 3 adds it. `recheck` gave the step 6 and step 8 runs the check with no API call: only step 8 `q033` fails.
+
+Run `20261130T091945686897Z-generation` (checks version 3), against step 8:
+
+| Check | Step 8 | Step 11 |
+| :--- | ---: | ---: |
+| Refusal | 19 / 20 | 18 / 20 |
+| Context recall | 14 / 15 | 14 / 15 |
+| Right policy | 14 / 15 | 14 / 15 |
+| Quote is real | 12 / 15 | 12 / 15 |
+| Page is real | 14 / 15 | 14 / 15 |
+| Cites the answer | 14 / 15 | 14 / 15 |
+| Language | 19 / 20 | 20 / 20 |
+
+- `q033` is now in Norwegian, with the same fact.
+- `q088` now fails refusal: it gives both home policies' limits (50,000 and 100,000 kroner) but marks the question as not covered, as the question names no policy. The facts are right, so the human grade stays `correct`.
+- Human grades: 17 correct, 2 partly (`q029`, `q092`), 1 wrong (`q046`, the search miss). 17 were carried from step 8, where the facts didn't change.
+- Cost: $0.031.
+- The bug happened once in 40 answers, so one clean run doesn't show it's gone. The check catches it if it comes back. It only tells Norwegian from English.
 
 ### Known flaws
 
