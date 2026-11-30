@@ -40,6 +40,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(ev, "embed_query", embed)
     monkeypatch.setattr(ev, "search", MagicMock(return_value=found))
     monkeypatch.setattr(ev, "git_state", lambda: ("abc123", []))
+    monkeypatch.setattr(ev, "context_in_use", lambda: "none")
     snapshot = MagicMock(side_effect=lambda h: ev.CHUNKS_DIR / f"{h}.jsonl")
     monkeypatch.setattr(ev, "save_chunk_snapshot", snapshot)
     return SimpleNamespace(llm=llm, embed=embed, snapshot=snapshot, chunks_dir=tmp_path / 'chunks')

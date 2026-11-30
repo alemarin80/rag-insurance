@@ -175,6 +175,7 @@ def test_run_logs_record_and_details(env, monkeypatch):
 
     monkeypatch.setattr(ge, "ask_detailed", fake_ask)
     monkeypatch.setattr(ge.rev, "git_state", lambda: ("abc123", []))
+    monkeypatch.setattr(ge, "context_in_use", lambda: "none")
     monkeypatch.setattr(ge.rev, "load_chunks", lambda: CHUNKS)
     monkeypatch.setattr(ge.rev, "save_chunk_snapshot", lambda h: env / f"{h}.jsonl")
     monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-mini" if role == "llm" else "gpt-5-nano"))

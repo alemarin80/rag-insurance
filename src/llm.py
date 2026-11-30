@@ -49,10 +49,10 @@ DEFAULT_MODELS = {
 EMBED_MODEL = "gemini-embedding-2-preview"
 EMBED_DIM = 768  # via Matryoshka truncation
 
-# Reasoning effort per role. Set LLM_EFFORT, JUDGE_EFFORT or SIM_EFFORT in .env to change it.
+# Reasoning effort per role. Set LLM_EFFORT, JUDGE_EFFORT, SIM_EFFORT or CTX_EFFORT (chunk contexts) in .env to change it.
 # "default" means: send no effort setting and use the provider's own default.
 EFFORTS = ("minimal", "low", "medium", "high")
-DEFAULT_EFFORT = {"llm": "low", "sim": "low", "judge": "default"}
+DEFAULT_EFFORT = {"llm": "low", "sim": "low", "judge": "default", "ctx": "low"}
 
 _clients: dict = {}
 

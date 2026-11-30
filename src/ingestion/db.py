@@ -71,7 +71,8 @@ def init_schema():
             ADD COLUMN IF NOT EXISTS input_tokens INT,
             ADD COLUMN IF NOT EXISTS output_tokens INT;
         ALTER TABLE chunks
-            ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]';
+            ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]',
+            ADD COLUMN IF NOT EXISTS context TEXT;  -- step 7; NULL means search sees the content alone
         -- Existing user_feedback rows count as real.
         ALTER TABLE user_feedback
             ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'real'

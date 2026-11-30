@@ -2,7 +2,8 @@
 
 Chunks and queries are processed alike: lowercase, Norwegian stop words removed,
 Norwegian Snowball stemming. The index is built in memory from the `chunks`
-table on first use, once per process.
+table on first use, once per process. A chunk with a context is indexed as
+context + newline + content (step 7).
 
 Spec: docs/specs/step1-bm25.md
 """
@@ -11,6 +12,7 @@ import bm25s
 import Stemmer
 from bm25s.stopwords import STOPWORDS_NORWEGIAN
 
+from src.ingestion.contexts import indexed_text
 from src.ingestion.db import get_conn
 
 SETTINGS = {"method": "lucene", "k1": 1.5, "b": 0.75}
@@ -26,10 +28,15 @@ def tokenize(texts: list[str]) -> list[list[str]]:
     )
 
 
-def build_index(rows: list[tuple]) -> tuple[bm25s.BM25, list[tuple]]:
-    """Index rows of (id, doc_name, page_number, content), optionally followed by sources."""
+def build_index(rows: list[tuple], contexts: list[str | None] | None = None) -> tuple[bm25s.BM25, list[tuple]]:
+    """Index rows of (id, doc_name, page_number, content), optionally followed by sources.
+
+    contexts (one per row, or None) are indexed in front of the content, as in the embeddings.
+    The returned rows keep the content alone.
+    """
+    contexts = contexts or [None] * len(rows)
     retriever = bm25s.BM25(**SETTINGS)
-    retriever.index(tokenize([r[3] for r in rows]), show_progress=False)
+    retriever.index(tokenize([indexed_text(c, r[3]) for r, c in zip(rows, contexts)]), show_progress=False)
     return retriever, rows
 
 
@@ -38,9 +45,9 @@ def get_index() -> tuple[bm25s.BM25, list[tuple]]:
     if _index is None:
         with get_conn() as conn:
             rows = conn.execute(
-                "SELECT id, doc_name, page_number, content, sources FROM chunks ORDER BY id;"
+                "SELECT id, doc_name, page_number, content, sources, context FROM chunks ORDER BY id;"
             ).fetchall()
-        _index = build_index(rows)
+        _index = build_index([r[:5] for r in rows], [r[5] for r in rows])
     return _index
 
 
