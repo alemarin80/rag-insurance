@@ -347,6 +347,28 @@ Agreement with the human grades, majority of 3 votes:
 - `judge` still defaults to v2. With 5 traps per run, v3 is kept as an option until it shows a gain on held-out answers.
 - Cost: $0.098 for 180 calls.
 
+### Answer language (step 11)
+
+In the step 8 run, `q033` was asked in Norwegian and answered in English. Neither judge marked it down. The generator prompt now says `Write the answer in the same language as the question.` A new code check, `language`, flags an English answer to a Norwegian question. It counts common English and Norwegian words: an answer with at least 3 English words and more English than Norwegian words fails ([spec](docs/specs/step11-answer-language.md)). Checks version 3 adds it. `recheck` gave the step 6 and step 8 runs the check with no API call: only step 8 `q033` fails.
+
+Run `20261130T091945686897Z-generation` (checks version 3), against step 8:
+
+| Check | Step 8 | Step 11 |
+| :--- | ---: | ---: |
+| Refusal | 19 / 20 | 18 / 20 |
+| Context recall | 14 / 15 | 14 / 15 |
+| Right policy | 14 / 15 | 14 / 15 |
+| Quote is real | 12 / 15 | 12 / 15 |
+| Page is real | 14 / 15 | 14 / 15 |
+| Cites the answer | 14 / 15 | 14 / 15 |
+| Language | 19 / 20 | 20 / 20 |
+
+- `q033` is now in Norwegian, with the same fact.
+- `q088` now fails refusal: it gives both home policies' limits (50,000 and 100,000 kroner) but marks the question as not covered, as the question names no policy. The facts are right, so the human grade stays `correct`.
+- Human grades: 17 correct, 2 partly (`q029`, `q092`), 1 wrong (`q046`, the search miss). 17 were carried from step 8, where the facts didn't change.
+- Cost: $0.031.
+- The bug happened once in 40 answers, so one clean run doesn't show it's gone. The check catches it if it comes back. It only tells Norwegian from English.
+
 ### Known flaws
 
 - 20 answers show only large differences. These numbers are a baseline, not a comparison.

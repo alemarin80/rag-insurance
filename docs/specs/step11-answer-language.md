@@ -1,6 +1,6 @@
 # Step 11: answer language
 
-Status: approved 2026-11-30.
+Status: approved 2026-11-30. Done 2026-11-30: run `20261130T091945686897Z-generation`, language 20 of 20. See the README section "Answer language (step 11)".
 
 ## Goal
 
