@@ -90,15 +90,14 @@ Many questions repeat the policy text word for word, which flatters word search.
 
 ### Score history
 
-Each step changes one thing. The following tables show nDCG@5 for each search method after each step, on the 53 `dev` questions with scorer version 2. Steps 1 and 4 add a search method (a new column), and steps 2a, 2b and 3 change the chunks (a new row). For chunk counts, sizes and every metric, see the [step details](docs/reports/retrieval-steps.md).
+Each step changes one thing. The following tables show nDCG@5 for each search method after each step, on the 53 `dev` questions with scorer version 2. Steps 1 and 4 add a search method (a new column), and steps 2a, 2b and 3 change the chunks (a new row). Steps 2a and 2b share one row, "chunk cleanup": 2a fixed a bug in how the PDF tables were read, a fix that search scoring can't reward, so its own score says little. For each step apart, with chunk counts, sizes and every metric, see the [step details](docs/reports/retrieval-steps.md).
 
 Reworded wording (the harder questions, and the baseline for later steps):
 
 | After step | Change | Chunks | `vector` | `hybrid` | `bm25` | `hybrid_bm25` |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
 | 0, 1, 4 | Starting chunks; `bm25` (step 1) and `hybrid_bm25` (step 4) added | 209 | 0.662 | 0.662 | 0.686 | 0.728 |
-| 2a | Cover tables written per column | 209 | 0.622 | 0.622 | 0.696 | 0.697 |
-| 2b | Chunks cut at sentence ends | 183 | 0.650 | 0.650 | 0.715 | 0.715 |
+| 2a, 2b | Chunk cleanup: tables read column by column, chunks cut at sentence ends | 183 | 0.650 | 0.650 | 0.715 | 0.715 |
 | 3 | Identical chunks stored once | 164 | 0.660 | 0.660 | 0.714 | 0.722 |
 
 Original wording (questions that often copy the policy text, which favors word search):
@@ -106,8 +105,7 @@ Original wording (questions that often copy the policy text, which favors word s
 | After step | Change | Chunks | `vector` | `hybrid` | `bm25` | `hybrid_bm25` |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
 | 0, 1, 4 | Starting chunks; `bm25` (step 1) and `hybrid_bm25` (step 4) added | 209 | 0.726 | 0.737 | 0.830 | 0.842 |
-| 2a | Cover tables written per column | 209 | 0.699 | 0.710 | 0.822 | 0.820 |
-| 2b | Chunks cut at sentence ends | 183 | 0.713 | 0.713 | 0.827 | 0.821 |
+| 2a, 2b | Chunk cleanup: tables read column by column, chunks cut at sentence ends | 183 | 0.713 | 0.713 | 0.827 | 0.821 |
 | 3 | Identical chunks stored once | 164 | 0.723 | 0.723 | 0.836 | 0.829 |
 
 Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](docs/specs/step5-reranker.md)). It only reorders the top 20, so Hit@20 can't change:

@@ -1,6 +1,6 @@
 # Step 4: hybrid with BM25
 
-Status: approved 2026-11-28.
+Status: approved 2026-11-28. Done 2026-11-28: `hybrid_bm25` against `hybrid`, nDCG@5 +0.105 on the original wording (measurable) and +0.067 on the reworded wording (not measurable). See `docs/reports/retrieval-steps.md`, "Hybrid with BM25 (step 4)".
 
 ## Goal
 
