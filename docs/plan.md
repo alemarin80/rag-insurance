@@ -14,6 +14,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 6 | Generation evaluation, with about 15 hand-graded answers, and a check that each answer cites the question's policy ([spec](specs/step6-generation-eval.md)). Done: 18 of 20 answers correct by hand and 1 partly, all 5 traps refused. The judge agrees on 16 of 20, and on 17 of 20 with the policy passage | No |
 | 7 | Contextual retrieval: an LLM-written context per chunk, used by search only ([spec](specs/step7-contextual-retrieval.md)). Done: no measurable difference on any of the 6 runs (-0.032 to -0.001 nDCG@5). Helps questions that name a point (`q046`), hurts questions on the legal-aid terms all PDFs share. Search is back to the chunk text alone; the answer run was skipped | All chunks |
 | 8 | Citation file names: the prompt labels file and page apart, and the answer schema allows only the retrieved files ([spec](specs/step8-citation-doc-name.md)). Done: every citation names a real PDF; `q031` passes 3 more checks, `q066` fails a quote check by one letter | No |
+| 9 | Judge majority of 3: `judge --votes 3` ([spec](specs/step9-judge-majority.md)). Done: majorities repeat on 18 of 20 answers against about 16 for single votes, but agree no more with the human grades (15 and 14 of 20, against 14.8 for a single vote). Most disagreements are systematic: refusals graded as no refusal | No |
 | End | Score the `test` questions once | Queries, once |
 
 ## Rules

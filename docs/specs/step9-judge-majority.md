@@ -1,6 +1,6 @@
 # Step 9: judge majority of 3
 
-Status: approved 2026-11-30.
+Status: approved 2026-11-30. Done 2026-11-30: more repeatable (18 of 20 against about 16), no closer to the human grades. See the README section "Judge majority of 3 (step 9)".
 
 ## Goal
 

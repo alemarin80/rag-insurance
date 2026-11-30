@@ -301,6 +301,23 @@ Run `20261130T065604955892Z-generation`, against the step 6 run:
 - Cost: $0.030 for the answers and $0.011 for the judge.
 - The bug happened once in 20 answers, so one clean run doesn't prove it's gone. The enum does: a name outside the retrieved files fails validation.
 
+### Judge majority of 3 (step 9)
+
+`gpt-5-nano` takes no temperature, so the same judge prompt can give a different grade on each call. `judge --votes 3` calls the judge 3 times per answer and keeps the majority. With 3 different votes, the grade is `partly` ([spec](docs/specs/step9-judge-majority.md)). Each line keeps all the votes.
+
+Two passes of 3 votes on the step 6 run, which has human grades (judge v2, 120 calls):
+
+| Measure | Single vote | Majority of 3 |
+| :--- | ---: | ---: |
+| Same grade in two passes | 15.9 / 20 (average over the 15 pairs of 6 votes) | 18 / 20 |
+| Agreement with the human grades | 14.8 / 20 (average of 6 votes) | 15 / 20 and 14 / 20 |
+
+- Majority grades repeat more often: 2 answers differ between the passes (`q066` and `t01`), against about 4 for single votes.
+- They don't agree more with the human grades. The single pass in step 6 got 17 of 20, but the average single vote gets 14.8: that pass was lucky.
+- Most disagreements are systematic, so a vote doesn't remove them. The judge grades the refusals of `t01` and `t03` as `partly` or `wrong` in 11 of 12 votes. The answers say the excerpts don't mention the topic, and the judge reads that as no refusal. `q092` is `correct` in all 6 votes, though the human grade is `partly`.
+- Cost: $0.072 for 120 calls, so $0.036 for one pass of 3 votes against $0.012 for one vote.
+- The next fix is the trap rule in the judge prompt, not more votes. It has to be checked on other answers than these 20, since these are the ones it would be tuned on.
+
 ### Known flaws
 
 - 20 answers show only large differences. These numbers are a baseline, not a comparison.
