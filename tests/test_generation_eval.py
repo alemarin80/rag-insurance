@@ -76,7 +76,7 @@ def test_refusal():
 
 
 def test_run_checks_answerable_and_trap():
-    got = ge.run_checks(q(), True, [cite()], CHUNKS)
+    got = ge.run_checks(q(), True, [cite()], CHUNKS, answer="Egenandelen er 4000 kr.")
     assert got == dict.fromkeys(ge.CHECKS, True)
     trap = ge.run_checks(q(type="trap", answer=None, gold_policy=[]), False, [], CHUNKS)
     assert trap["refusal"] is True and trap["right_policy"] is None and trap["context_recall"] is None
@@ -397,3 +397,22 @@ def test_answer_policies_include_merged_sources():
     chunks = [{"doc_name": "a.pdf", "page_number": 1, "content": "Svaret står her.", "sources": [{"doc_name": "b.pdf", "page_number": 2}]},
               {"doc_name": "c.pdf", "page_number": 1, "content": "Noe annet.", "sources": []}]
     assert ge.answer_policies("Svaret står her.", chunks) == ["a.pdf", "b.pdf"]
+
+
+# --- language (step 11) ---
+
+def test_looks_english():
+    assert ge.looks_english("If you want an increased insurance sum, the policy says this can be agreed by stating the total value.")
+    assert not ge.looks_english("Nei. Psykisk skade regnes ikke som ulykkesskade med mindre det er en skade på kroppen.")
+    assert not ge.looks_english("Maksimalt 10 millioner kroner per skadetilfelle.")
+
+
+def test_language_check_in_run_checks():
+    nq = q(question="Gjelder forsikringen for hytta?")
+    assert ge.run_checks(nq, True, [cite()], CHUNKS, answer="Ja, det gjelder for hytta og er dekket.")["language"] is True
+    assert ge.run_checks(nq, True, [cite()], CHUNKS, answer="Yes, the cabin is covered and you are insured for this.")["language"] is False
+    assert ge.run_checks(nq, True, [cite()], CHUNKS)["language"] is None
+
+
+def test_prompt_asks_for_the_question_language():
+    assert "same language as the question" in rag.PROMPT

@@ -67,6 +67,7 @@ class AskResult:
 PROMPT = """You are an insurance policy assistant.
 Answer ONLY using the policy excerpts below. If the excerpts do not contain enough
 information to answer reliably, set is_covered_in_context=false and state that it is not found in the policy excerpts.
+Write the answer in the same language as the question.
 
 Policy excerpts:
 {context}

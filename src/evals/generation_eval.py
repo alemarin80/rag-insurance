@@ -57,7 +57,12 @@ GRADES = ("correct", "partly", "wrong")
 SCHEMA = 1
 # Version 2 (2026-11-29): right_policy accepts any policy that contains the answer sentence,
 # and a quote shortened with "..." counts if its parts appear in order in one chunk.
-CHECKS_VERSION = 2
+# Version 3 (2026-11-30): adds the language check (step 11).
+CHECKS_VERSION = 3
+
+# Common short words, to tell an English answer from a Norwegian one (step 11).
+ENGLISH_WORDS = {"the", "and", "is", "you", "of", "to", "not", "in", "for", "are", "this", "be", "it", "that", "with", "if"}
+NORWEGIAN_WORDS = {"og", "er", "ikke", "som", "det", "du", "av", "til", "på", "med", "en", "et", "har", "kan", "at", "om"}
 
 # Hand-written traps: the policies are about home, travel and car insurance.
 NEW_TRAPS = [
@@ -223,12 +228,27 @@ def check_refusal(is_covered: bool, is_trap: bool) -> bool:
     return (not is_covered) if is_trap else is_covered
 
 
+def looks_english(text: str) -> bool:
+    """True if the text has at least 3 common English words and more of them than common Norwegian words."""
+    words = re.findall(r"[a-zæøå]+", text.lower())
+    en = sum(w in ENGLISH_WORDS for w in words)
+    no = sum(w in NORWEGIAN_WORDS for w in words)
+    return en >= 3 and en > no
+
+
+def check_language(question: str, answer: str) -> bool:
+    """The answer is not English when the question is Norwegian (all questions here are Norwegian)."""
+    return looks_english(question) or not looks_english(answer)
+
+
 def run_checks(
-    question: dict, is_covered: bool, citations: list[dict], chunks: list[dict], policies: list[str] | None = None
+    question: dict, is_covered: bool, citations: list[dict], chunks: list[dict], policies: list[str] | None = None,
+    answer: str | None = None,
 ) -> dict[str, bool | None]:
     """All code checks for one answer. Checks that don't apply to a trap are None.
 
     policies: the policies that contain the answer sentence (default: the question's gold policy).
+    answer: the answer text, for the language check (None without it).
     """
     trap = question["type"] == "trap"
     policies = question["gold_policy"] if policies is None else policies
@@ -239,10 +259,11 @@ def run_checks(
         "page_real": None if trap else check_page_real(citations, chunks),
         "cites_answer": None if trap else check_cites_answer(citations, chunks, question["answer"]),
         "context_recall": None if trap else check_context_recall(chunks, question["answer"]),
+        "language": None if answer is None else check_language(question["question"], answer),
     }
 
 
-CHECKS = ("refusal", "right_policy", "quote_real", "page_real", "cites_answer", "context_recall")
+CHECKS = ("refusal", "right_policy", "quote_real", "page_real", "cites_answer", "context_recall", "language")
 
 
 # --- embeddings ---
@@ -401,7 +422,7 @@ def run(allow_dirty: bool = False) -> dict:
             "latency_ms": r.latency_ms,
             "answer_policies": policies,
             "other_policies": other_policy_citations(citations, policies) if q["answer"] else [],
-            "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks, policies),
+            "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks, policies, r.answer.answer),
         })
         print(f"{i}/{len(questions)} {q['id']} {q['type']}")
     wall_s = round(time.perf_counter() - t_start, 1)
@@ -458,7 +479,7 @@ def recheck(run_id: str | None = None) -> dict:
         policies = answer_policies(q["answer"], all_chunks) if q["answer"] else []
         r["answer_policies"] = policies
         r["other_policies"] = other_policy_citations(r["citations"], policies) if q["answer"] else []
-        r["checks"] = run_checks(q, r["is_covered"], r["citations"], r["chunks"], policies)
+        r["checks"] = run_checks(q, r["is_covered"], r["citations"], r["chunks"], policies, r["answer"])
     old = record.get("checks_version", 1)
     record["checks"] = summarize_checks(rows)
     if old != CHECKS_VERSION:
