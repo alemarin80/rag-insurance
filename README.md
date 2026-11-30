@@ -8,12 +8,13 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 
 ## Results at a glance
 
-- **Best search method:** `hybrid_bm25_rerank`: vector search plus BM25 word search, merged with Reciprocal Rank Fusion (RRF), then reordered by a cross-encoder reranker. On the reworded questions it scores nDCG@5 0.829, against 0.722 without the reranker.
+- **Final scores (`test`, scored once):** `hybrid_bm25` scores nDCG@5 0.976 on the original wording and 0.871 on the reworded one, against 0.836 and 0.752 for `vector`. It beats `hybrid` measurably on the original wording (+0.125). The reranker gives no measurable gain on `test`. See [Final scores](#final-scores-on-the-test-questions).
+- **Best search method:** `hybrid_bm25`, the API default: vector search plus BM25 word search, merged with Reciprocal Rank Fusion (RRF). Adding a cross-encoder reranker (`hybrid_bm25_rerank`) helped on `dev` (nDCG@5 0.829 against 0.722 on the reworded questions) but not measurably on `test`, and it takes about 30 seconds per question.
 - **Measurable gains:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4).
-- **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
+- **Cost of the reranker:** about 18 to 30 seconds per question on an 8-core CPU, against 20 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
 - **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably.
 - **Chunk contexts (step 7):** an LLM-written sentence in front of each chunk, saying where it sits in the policy, changed nDCG@5 by -0.032 to -0.001: no measurable difference. It helped a question that names a point and hurt questions about the legal-aid terms that all five PDFs share. See [Chunk contexts](#chunk-contexts-step-7).
-- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. Step 8 limits citations to the retrieved file names. See [Answer evaluation](#answer-evaluation-step-6).
+- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. Later steps fixed citation file names (step 8) and the answer language (step 11); a majority of 3 judge votes repeats more but agrees no more with the human grades (step 9). See [Answer evaluation](#answer-evaluation-step-6).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
@@ -164,6 +165,31 @@ Known flaws:
 - In 10 spot checks against the chunk text, 9 contexts named the right section and point, and 1 named a point that is only partly in the chunk. The other 154 aren't checked.
 - 74 of 164 contexts don't name the policy of their file, because the chunk sits in shared terms such as legal aid. The prompt doesn't pass the file name.
 - The answer evaluation (step 6) didn't run on the contexts, since retrieval showed no gain.
+
+### Final scores on the test questions
+
+The 25 `test` questions were scored once, at the end, with every method and both wordings. No setting was tuned on them. 12 of the 25 have a reworded version; the other 13 use the original wording in both columns.
+
+| Method | `dev` original | `test` original | `dev` reworded | `test` reworded |
+| :--- | ---: | ---: | ---: | ---: |
+| `vector` | 0.723 | 0.836 | 0.660 | 0.752 |
+| `hybrid` | 0.723 | 0.851 | 0.660 | 0.752 |
+| `bm25` | 0.836 | 0.956 | 0.714 | 0.793 |
+| `hybrid_bm25` | 0.829 | **0.976** | 0.722 | 0.871 |
+| `hybrid_bm25_rerank` | **0.884** | 0.956 | **0.829** | **0.916** |
+
+nDCG@5, scorer version 2, the 164 chunks of step 3 without contexts. Paired differences on `test` (95% interval):
+
+| Comparison | Original | Reworded |
+| :--- | :--- | :--- |
+| `hybrid_bm25` against `hybrid` | +0.125 (+0.035 to +0.230), measurable | +0.119 (-0.005 to +0.245) |
+| `hybrid_bm25` against `vector` | +0.140 (+0.050 to +0.246), measurable | +0.119 (-0.005 to +0.245) |
+| `hybrid_bm25_rerank` against `hybrid_bm25` | -0.020 (-0.069 to +0.020) | +0.045 (-0.044 to +0.154) |
+
+- `test` confirms step 4: `hybrid_bm25` beats `hybrid` and `vector` measurably on the original wording, and leads on the reworded one.
+- `test` doesn't confirm step 5. On `dev` the reranker gained +0.107 on the reworded wording. On `test` it gains +0.045, not measurable, and loses 0.020 on the original wording. With 25 questions only a difference of about 0.1 to 0.15 is measurable, so this doesn't show that the reranker doesn't help.
+- `test` scores are higher than `dev` for every method. The 25 questions seem easier; it isn't a sign of tuning, since every method gains.
+- The reranker took about 30 seconds per question here, against 20 ms for `hybrid_bm25`. That, and no measurable gain on `test`, is why the API uses `hybrid_bm25`.
 
 ### Search methods compared (starting chunks)
 

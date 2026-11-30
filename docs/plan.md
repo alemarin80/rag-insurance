@@ -18,7 +18,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 10 | Judge v3: "not in the excerpts" counts as a trap refusal ([spec](specs/step10-judge-trap-rule.md)). Done: on the step 6 answers traps 5 of 5 (v2: 3); on the held-out step 8 answers no change, as v2 already got the traps right. Answerable misses unchanged (`q092`, `q088`, `q029`, `q033`). Default stays v2 | No |
 | 11 | Answer language: prompt line and a `language` check, checks version 3 ([spec](specs/step11-answer-language.md)). Done: `q033` back in Norwegian, 20 of 20 pass; human grades 17 correct, 2 partly, 1 wrong | No |
 | 12 | API default: `/ask` and `ask()` use `hybrid_bm25`, the best mode without the 20-second reranker. The BM25 index is built at startup | No |
-| End | Score the `test` questions once | Queries, once |
+| End | Score the `test` questions once. Done: `hybrid_bm25` 0.976 / 0.871 nDCG@5 (original / reworded), measurably ahead of `hybrid` and `vector` on the original wording. The reranker shows no measurable gain on `test` | Queries, once |
 
 ## Rules
 
