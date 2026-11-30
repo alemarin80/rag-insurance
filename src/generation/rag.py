@@ -84,7 +84,7 @@ def build_prompt(question: str, chunks: list[RetrievedChunk]) -> str:
 
 
 def ask_detailed(
-    question: str, mode: str = "hybrid", top_k: int = 5, query_vector: list[float] | None = None
+    question: str, mode: str = "hybrid_bm25", top_k: int = 5, query_vector: list[float] | None = None
 ) -> AskResult:
     """Run retrieval + grounded generation and return the answer, chunks, latency and token counts.
 
@@ -102,7 +102,7 @@ def ask_detailed(
 
 
 def ask(
-    question: str, mode: str = "hybrid", top_k: int = 5
+    question: str, mode: str = "hybrid_bm25", top_k: int = 5
 ) -> tuple[RagAnswer, list[RetrievedChunk], int]:
     """Run retrieval + grounded generation, returning (answer, chunks, latency_ms)."""
     r = ask_detailed(question, mode=mode, top_k=top_k)
