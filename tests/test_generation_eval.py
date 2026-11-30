@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import ValidationError
 
 from src.evals import generation_eval as ge
 from src.generation import rag
@@ -195,11 +196,41 @@ def test_run_logs_record_and_details(env, monkeypatch):
 
 # --- prompt refactor keeps the API prompt ---
 
-def test_build_prompt_matches_old_format():
+def test_build_prompt_labels_file_and_page_separately():
     c = SimpleNamespace(doc_name="bil.pdf", page_number=3, content="tekst")
     p = rag.build_prompt("Spm?", [c])
-    assert "Policy excerpts:\n[bil.pdf | side 3]\ntekst\n\nQuestion: Spm?" in p
+    assert "Policy excerpts:\n[Dokument: bil.pdf, side: 3]\ntekst\n\nQuestion: Spm?" in p
     assert p.startswith("You are an insurance policy assistant.")
+    assert "| side" not in p
+
+
+def test_answer_model_allows_only_retrieved_files():
+    model = rag.build_answer_model(["bil.pdf", "reise.pdf", "bil.pdf"])
+    ok = model.model_validate({"is_covered_in_context": True, "answer": "a",
+                               "citations": [{"doc_name": "bil.pdf", "page_number": 2, "quote": "q"}]})
+    assert isinstance(ok, rag.RagAnswer) and isinstance(ok.citations[0], rag.Citation)
+    with pytest.raises(ValidationError):
+        model.model_validate({"is_covered_in_context": True, "answer": "a",
+                              "citations": [{"doc_name": "bil.pdf | side 2", "page_number": 2, "quote": "q"}]})
+    enum = model.model_json_schema()["$defs"]["Citation"]["properties"]["doc_name"]["enum"]
+    assert enum == ["bil.pdf", "reise.pdf"]
+    assert rag.build_answer_model([]) is rag.RagAnswer
+
+
+def test_ask_detailed_restricts_citations_to_retrieved_files(monkeypatch):
+    chunks = [SimpleNamespace(doc_name="bil.pdf", page_number=1, content="x")]
+    monkeypatch.setattr(rag, "search", lambda *a, **k: chunks)
+    seen = {}
+
+    def fake(prompt, schema, **k):
+        seen["schema"] = schema
+        return rag.RagAnswer(is_covered_in_context=False, answer="", citations=[]), 1, 2
+
+    monkeypatch.setattr(rag, "generate_structured_usage", fake)
+    rag.ask_detailed("Spm?")
+    with pytest.raises(ValidationError):
+        seen["schema"].model_validate({"is_covered_in_context": True, "answer": "a",
+                                       "citations": [{"doc_name": "reise.pdf", "page_number": 1, "quote": "q"}]})
 
 
 def test_ask_detailed_passes_query_vector(monkeypatch):

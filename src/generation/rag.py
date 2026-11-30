@@ -6,15 +6,21 @@ response with exact document/page citations, refusing when context is insufficie
 
 import time
 from dataclasses import dataclass
-from pydantic import BaseModel, Field
+from typing import Iterable, Literal
+from pydantic import BaseModel, Field, create_model
 from src.llm import generate_structured_usage
 from src.retrieval.search import search, RetrievedChunk
+
+
+# Step 8: the old header "[file.pdf | side 2]" was once copied whole into doc_name (q031).
+HEADER = "[Dokument: {doc_name}, side: {page_number}]"
+DOC_NAME_DESCRIPTION = "Filnavnet til dokumentet, for eksempel fremtind_bil_ansvar.pdf, uten sidetall."
 
 
 class Citation(BaseModel):
     """Source reference pointing to a specific policy document and page."""
 
-    doc_name: str
+    doc_name: str = Field(description=DOC_NAME_DESCRIPTION)
     page_number: int
     quote: str = Field(description="Short exact phrase from the chunk supporting the answer")
 
@@ -29,6 +35,22 @@ class RagAnswer(BaseModel):
         description="Concise answer in the same language as the question, or explicit refusal"
     )
     citations: list[Citation]
+
+
+def build_answer_model(doc_names: Iterable[str]) -> type[RagAnswer]:
+    """Return a RagAnswer subclass whose citations may name only the given files.
+
+    Structured output then can't return a doc_name outside the retrieved chunks.
+    With no names, returns RagAnswer itself.
+    """
+    names = tuple(sorted(set(doc_names)))
+    if not names:
+        return RagAnswer
+    cite = create_model(
+        "Citation", __base__=Citation,
+        doc_name=(Literal[names], Field(description=DOC_NAME_DESCRIPTION)),
+    )
+    return create_model("RagAnswer", __base__=RagAnswer, citations=(list[cite], ...))
 
 
 @dataclass
@@ -54,7 +76,9 @@ Question: {question}"""
 
 def build_prompt(question: str, chunks: list[RetrievedChunk]) -> str:
     """Return the generator prompt for a question and its retrieved chunks."""
-    context = "\n\n".join(f"[{c.doc_name} | side {c.page_number}]\n{c.content}" for c in chunks)
+    context = "\n\n".join(
+        HEADER.format(doc_name=c.doc_name, page_number=c.page_number) + f"\n{c.content}" for c in chunks
+    )
     return PROMPT.format(context=context, question=question)
 
 
@@ -70,7 +94,7 @@ def ask_detailed(
     prompt = build_prompt(question, chunks)
 
     answer, tokens_in, tokens_out = generate_structured_usage(
-        prompt, RagAnswer, role="llm", temperature=0.0
+        prompt, build_answer_model(c.doc_name for c in chunks), role="llm", temperature=0.0
     )
     latency_ms = int((time.perf_counter() - t0) * 1000)
     return AskResult(answer, chunks, latency_ms, tokens_in, tokens_out)

@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from src.evals import retrieval_eval as rev
 from src.evals.retrieval_eval import append_jsonl, normalize, read_jsonl, sha256, write_jsonl
 from src.ingestion.contexts import context_in_use
-from src.generation.rag import PROMPT, RagAnswer, ask_detailed, build_prompt
+from src.generation.rag import HEADER, PROMPT, RagAnswer, ask_detailed, build_prompt
 from src.llm import (
     EMBED_DIM,
     EMBED_MODEL,
@@ -304,7 +304,8 @@ def check_judge_differs() -> None:
 
 
 def prompt_hash() -> str:
-    return sha256(PROMPT.encode())
+    """Hash of the generator prompt and its chunk header (the header is part of the hash from step 8)."""
+    return sha256((PROMPT + HEADER).encode())
 
 
 def load_questions() -> list[dict]:
