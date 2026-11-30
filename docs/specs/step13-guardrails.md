@@ -1,6 +1,6 @@
 # Step 13: guardrails
 
-Status: approved 2026-11-30, with the classifier off by default and a switch for all the guardrails.
+Status: approved 2026-11-30, with the classifier off by default and a switch for all the guardrails. Done 2026-11-30: runs `20261130T125648796971Z-guardrail` (rules only) and `20261130T125741899198Z-guardrail` (with the classifier). See the README section "Guardrails (step 13)".
 
 ## Goal
 
