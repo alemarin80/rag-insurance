@@ -1,6 +1,6 @@
 # Step 7: contextual retrieval
 
-Status: approved 2026-11-29.
+Status: approved 2026-11-29. Done 2026-11-30: no measurable gain, so search uses the chunk text alone again. The answer run (evaluation item 2) was skipped. The contexts are written by `gpt-5-mini`, not `gpt-5-nano`: the first `gpt-5-nano` pass returned English or notes about the task for 62 of 164 chunks. See the README section "Chunk contexts (step 7)".
 
 ## Goal
 

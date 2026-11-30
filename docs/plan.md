@@ -12,7 +12,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 4 | Hybrid with Reciprocal Rank Fusion (BM25 and dense) ([spec](specs/step4-hybrid-bm25.md)). Done: `hybrid_bm25`, ahead of `hybrid` on both wordings, measurable only on the original | No |
 | 5 | Reranker on the top 20 ([spec](specs/step5-reranker.md)). Done: `hybrid_bm25_rerank`, +0.107 nDCG@5 on the reworded wording (measurable), about 20 s per question on the CPU. Lighter `hybrid_bm25_rerank_gte`: about 7 s, no measurable gain, worse than bge on the reworded wording | No |
 | 6 | Generation evaluation, with about 15 hand-graded answers, and a check that each answer cites the question's policy ([spec](specs/step6-generation-eval.md)). Done: 18 of 20 answers correct by hand and 1 partly, all 5 traps refused. The judge agrees on 16 of 20, and on 17 of 20 with the policy passage | No |
-| 7 | Contextual retrieval: an LLM-written context per chunk, used by search only ([spec](specs/step7-contextual-retrieval.md)) | All chunks |
+| 7 | Contextual retrieval: an LLM-written context per chunk, used by search only ([spec](specs/step7-contextual-retrieval.md)). Done: no measurable difference on any of the 6 runs (-0.032 to -0.001 nDCG@5). Helps questions that name a point (`q046`), hurts questions on the legal-aid terms all PDFs share. Search is back to the chunk text alone; the answer run was skipped | All chunks |
 | End | Score the `test` questions once | Queries, once |
 
 ## Rules

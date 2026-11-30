@@ -12,6 +12,7 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Measurable gains:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4).
 - **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
 - **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably.
+- **Chunk contexts (step 7):** an LLM-written sentence in front of each chunk, saying where it sits in the policy, changed nDCG@5 by -0.032 to -0.001: no measurable difference. It helped a question that names a point and hurt questions about the legal-aid terms that all five PDFs share. See [Chunk contexts](#chunk-contexts-step-7).
 - **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. See [Answer evaluation](#answer-evaluation-step-6).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
@@ -116,6 +117,53 @@ What the history shows:
 - Under the flat means, single questions move both ways. For example, `vector` on the reworded wording got better on 12 questions and worse on 16 from the starting chunks to step 3.
 - Retrieval scoring can't show what the chunk changes were for. Tables that keep covered and excluded items apart, and chunks that end at sentence ends, should help the answers. Step 6 scores answers only on the final chunks, so it can't show that gain either.
 - With 53 questions, a mean nDCG@5 difference must be about 0.07 to 0.1 to be measurable.
+
+### Chunk contexts (step 7)
+
+Step 7 ([spec](docs/specs/step7-contextual-retrieval.md)) gave each chunk 1 to 2 Norwegian sentences, written by `gpt-5-mini` from the whole policy, that say which policy, section and point the chunk belongs to. Search embedded and indexed the context plus the chunk text. The stored chunk text, the scorer and the generator didn't change. The result is no measurable difference, so the search tables are back to the chunk text alone. The contexts stay in `data/chunk_contexts.jsonl`, and `python -m src.ingestion.ingest --contexts` uses them again.
+
+The following table shows nDCG@5 on the 53 `dev` questions, against step 3:
+
+| Method | Wording | Step 3 | With contexts | Difference (95% interval) |
+| :--- | :--- | ---: | ---: | :--- |
+| `vector` | original | 0.723 | 0.691 | -0.032 (-0.092 to +0.028) |
+| `vector` | reworded | 0.660 | 0.654 | -0.006 (-0.075 to +0.066) |
+| `bm25` | original | 0.836 | 0.822 | -0.014 (-0.036 to +0.002) |
+| `bm25` | reworded | 0.714 | 0.712 | -0.002 (-0.037 to +0.035) |
+| `hybrid_bm25` | original | 0.829 | 0.810 | -0.018 (-0.077 to +0.039) |
+| `hybrid_bm25` | reworded | 0.722 | 0.721 | -0.001 (-0.054 to +0.050) |
+
+What the runs show:
+
+- The context helps when a question names a point. `q046` asks what point 5.3 says, and the right chunk rose from rank 14 to 3 in `hybrid_bm25`.
+- It hurts questions about legal aid. All five PDFs contain the same legal-aid terms (*Rettshjelp*), and 43 contexts begin with "Fra vilkårene for Rettshjelp, punkt ...". A question with the word *rettshjelp* lifts all of those chunks, and the right one sinks. 7 of the 11 questions that got worse in `hybrid_bm25` ask about legal aid, for example `q029` (rank 1 to 5) and `q091` (19 to not found).
+- The file name doesn't help either. In a BM25 test, the file name in front of each chunk changed nDCG@5 by -0.007 (original) and -0.008 (reworded): no question names a file.
+- The contexts say where a chunk sits, not what it says. A context that names the rule, amount or exception is untested.
+
+The first pass used `gpt-5-nano`, and 62 of its 164 contexts were in English or described the task ("The user asks for ..."). The prompt now asks for the context alone, in Norwegian. A 10-chunk test of three versions picked `gpt-5-mini` at low effort: `gpt-5-nano` at medium effort wrote vaguer contexts at twice the cost.
+
+Ten contexts, drawn with seed 42:
+
+| File | Context |
+| :--- | :--- |
+| `fremtind_reise.pdf` | Fra vilkårene for Rettshjelp (Vilkårs id: FFE-003.001-001 av 01.08.2020), punkt 6 Egenandel under Rettshjelp; utdraget gir regler for egenandel. |
+| `fremtind_bil_kasko.pdf` | Fra vilkårene for Minikaskoforsikring, punkt 3.3 Erstatningsregler ved reparasjon under 3. Erstatningsberegning; utdraget gir regler for reparasjonsoppgjør og 8 års reparasjonsgaranti for privatbil. |
+| `fremtind_bil_ansvar.pdf` | Fra vilkårene for Fører- og passasjerulykkesforsikring, punkt 3.2 Livsvarig medisinsk invaliditet under 3. Definisjoner og punkt 4 Forsett/uaktsom fremkalling av forsikringstilfellet; utdraget gir regler for vurdering av livsvarig medisinsk invaliditet og for ansvar ved forsett eller grov uaktsomhet. |
+| `fremtind_innbo_standard.pdf` | Fra vilkårene for Rettshjelp, punkt 5.1 Erstatningsberegning under 5. Erstatningsregler og plikter i skadeoppgjøret; utdraget gir regler for erstatningsberegning og fordeling av rettshjelpsutgifter ved tvist. |
+| `fremtind_innbo_standard.pdf` | Fra vilkårene for Ansvar, punkt 4.1 Sikredes plikter ved skadetilfelle under Ansvar; utdraget gir regler for sikredes plikter ved erstatningskrav. |
+| `fremtind_innbo_standard.pdf` | Fra vilkårene for Standard innboforsikring (PBK-210.100-014), punkt 6.1 Ved montert skadeforebyggende tiltak under 6. Egenandel; utdraget gir regler for reduksjon/bortfall av egenandel og avskrivningsregler for gjenstander, samt innledende bestemmelser knyttet til punkt 7 Yrkesskade. |
+| `fremtind_bil_kasko.pdf` | Fra vilkårene for rettshjelp, punkt 1 Hvem forsikringen gjelder for under Rettshjelp-vilkåret; utdraget gir regler for hvem, hvor og når forsikringen gjelder. |
+| `fremtind_bil_kasko.pdf` | Fra vilkårene for Minikaskoforsikring, punkt 2.4.2 Transport av kjøretøy under 2.4 Veihjelp; utdraget lister opp hva som dekkes for assistanse ved upåregnelig driftsstans, tom drivstofftank, feilfylling og merutgifter ved henting/transport, samt en begrensning i erstatningen. |
+| `fremtind_reise.pdf` | Fra vilkårene for Reiseforsikring, punkt 10.7 Erstatningsregler for sykdom på reise under 10. Hva forsikringen omfatter ved sykdom på reisen; utdraget gir regler for dokumentasjonsplikt, forhåndsgodkjennelse og behandlingstid/hjemtransport. |
+| `fremtind_bil_kasko.pdf` | Fra vilkårene for Minikaskoforsikring (Vilkårs id: PMO-357.210-013), punkt 1.3 Personlige eiendeler og punkt 2 «Hvilke skader blir erstattet» under del 1–2; utdraget lister opp hva som dekkes og hva som ikke dekkes for personlige eiendeler i bobil samt brann, tyveri/hærverk, glass og veihjelp. |
+
+Cost: $0.65 for the 164 `gpt-5-mini` contexts (input billed in full; the provider's prompt cache may have cut it), $0.07 for the 10-chunk test and $0.13 for the discarded `gpt-5-nano` pass. The 164 chunk embeddings used the Gemini free tier.
+
+Known flaws:
+
+- In 10 spot checks against the chunk text, 9 contexts named the right section and point, and 1 named a point that is only partly in the chunk. The other 154 aren't checked.
+- 74 of 164 contexts don't name the policy of their file, because the chunk sits in shared terms such as legal aid. The prompt doesn't pass the file name.
+- The answer evaluation (step 6) didn't run on the contexts, since retrieval showed no gain.
 
 ### Search methods compared (starting chunks)
 
