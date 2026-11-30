@@ -308,6 +308,44 @@ def test_judge_resumes_and_saves_tokens(env, monkeypatch):
     assert [(j["question_id"], j["tokens_in"]) for j in rows] == [("q1", 400), ("t1", 400)]
 
 
+def test_majority_vote():
+    assert ge.majority(["wrong", "wrong", "wrong"]) == "wrong"
+    assert ge.majority(["correct", "wrong", "correct"]) == "correct"
+    assert ge.majority(["correct", "wrong", "partly"]) == "partly"
+    assert ge.majority(["correct", "wrong"]) == "partly"
+
+
+def test_judge_file_names_for_votes_and_passes():
+    assert ge.judge_file("r1", 2, votes=3).name == "r1.judge-v2-x3.jsonl"
+    assert ge.judge_file("r1", 2, votes=3, pass_no=2).name == "r1.judge-v2-x3-p2.jsonl"
+    assert ge.judge_file("r1", 2, votes=1, pass_no=2).name == "r1.judge-v2.jsonl"
+
+
+def test_judge_votes_keeps_each_vote_and_resumes(env, monkeypatch):
+    fake_run(env)
+    monkeypatch.setattr(ge, "check_judge_differs", lambda: None)
+    monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-nano"))
+    grades = iter(["correct", "wrong", "correct", "wrong", "partly", "correct"])
+    call = MagicMock(side_effect=lambda *a, **k: (ge.JudgeGrade(grade=next(grades), reason="r"), 400, 100))
+    ge.judge("r1", call=call, version=1, votes=3)
+    ge.judge("r1", call=call, version=1, votes=3)
+    assert call.call_count == 6  # the second pass finds both graded
+    rows = ge.read_jsonl(ge.judge_file("r1", 1, votes=3))
+    assert [j["grade"] for j in rows] == ["correct", "partly"]
+    assert [v["grade"] for v in rows[1]["votes"]] == ["wrong", "partly", "correct"]
+    assert rows[0]["tokens_in"] == 1200 and rows[0]["tokens_out"] == 300
+
+
+def test_judge_one_vote_writes_the_old_line(env, monkeypatch):
+    fake_run(env)
+    monkeypatch.setattr(ge, "check_judge_differs", lambda: None)
+    monkeypatch.setattr(ge, "resolve", lambda role: ("openai", "gpt-5-nano"))
+    call = MagicMock(return_value=(ge.JudgeGrade(grade="correct", reason="ok"), 400, 100))
+    ge.judge("r1", call=call, version=1, votes=1)
+    row = ge.read_jsonl(ge.judge_file("r1"))[0]
+    assert set(row) == {"question_id", "run_id", "judge_version", "grade", "reason", "tokens_in", "tokens_out", "provider", "model"}
+
+
 def test_agreement_lists_disagreements():
     a = ge.agreement({"a": "correct", "b": "wrong", "c": "partly"}, {"a": "correct", "b": "correct", "c": "partly"})
     assert (a["n"], a["match"]) == (3, 2) and a["disagreements"] == [("b", "wrong", "correct")]

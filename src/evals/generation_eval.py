@@ -588,12 +588,28 @@ def judge_prompt(q: dict, r: dict, passage: str | None = None) -> str:
     )
 
 
-def judge_file(run_id: str, version: int = 1) -> Path:
-    return RUNS_DIR / (f"{run_id}.judge.jsonl" if version == 1 else f"{run_id}.judge-v{version}.jsonl")
+def judge_file(run_id: str, version: int = 1, votes: int = 1, pass_no: int = 1) -> Path:
+    """Judge grades file. Majority files (votes > 1) get "-x<votes>", and later passes "-p<pass>"."""
+    name = f"{run_id}.judge" if version == 1 else f"{run_id}.judge-v{version}"
+    if votes > 1:
+        name += f"-x{votes}" + (f"-p{pass_no}" if pass_no > 1 else "")
+    return RUNS_DIR / f"{name}.jsonl"
 
 
-def judge(run_id: str | None = None, call=generate_structured_usage, version: int = 2) -> None:
-    """Grade the run's answers with the judge LLM (paid). Saved after each answer; resumable."""
+def majority(grades: list[str]) -> str:
+    """The grade most votes share. With no majority (all votes different, or a tie), "partly"."""
+    counts = {g: grades.count(g) for g in set(grades)}
+    best = max(counts.values())
+    top = [g for g, n in counts.items() if n == best]
+    return top[0] if len(top) == 1 else "partly"
+
+
+def judge(run_id: str | None = None, call=generate_structured_usage, version: int = 2, votes: int = 1, pass_no: int = 1) -> None:
+    """Grade the run's answers with the judge LLM (paid). Saved after each answer; resumable.
+
+    With votes > 1, the judge is called that many times per answer and the grade is the
+    majority (see majority()). Each line then also keeps every vote (step 9).
+    """
     check_judge_differs()
     run_id = run_id or latest_run_id()
     rows = load_run(run_id)
@@ -602,7 +618,7 @@ def judge(run_id: str | None = None, call=generate_structured_usage, version: in
     if version >= 2:
         record = next(x for x in read_jsonl(RUNS_LOG) if x["run_id"] == run_id)
         all_chunks = read_jsonl(Path(record["chunks_file"]))
-    path = judge_file(run_id, version)
+    path = judge_file(run_id, version, votes, pass_no)
     done = {j["question_id"] for j in read_jsonl(path)}
     provider, model = resolve("judge")
     for r in rows:
@@ -610,12 +626,23 @@ def judge(run_id: str | None = None, call=generate_structured_usage, version: in
             continue
         q = qmap[r["id"]]
         passage = reference_passage(q, all_chunks) if version >= 2 else None
-        g, tin, tout = call(judge_prompt(q, r, passage), JudgeGrade, role="judge", temperature=0.0)
-        append_jsonl(path, {
-            "question_id": r["id"], "run_id": run_id, "judge_version": version, "grade": g.grade, "reason": g.reason,
-            "tokens_in": tin, "tokens_out": tout, "provider": provider, "model": model,
-        })
-        print(f"{r['id']} {g.grade}")
+        prompt = judge_prompt(q, r, passage)
+        cast = []
+        for _ in range(votes):
+            g, tin, tout = call(prompt, JudgeGrade, role="judge", temperature=0.0)
+            cast.append({"grade": g.grade, "reason": g.reason, "tokens_in": tin, "tokens_out": tout})
+        if votes == 1:
+            line = {"grade": cast[0]["grade"], "reason": cast[0]["reason"], "tokens_in": cast[0]["tokens_in"], "tokens_out": cast[0]["tokens_out"]}
+        else:
+            grade = majority([v["grade"] for v in cast])
+            line = {
+                "grade": grade,
+                "reason": next((v["reason"] for v in cast if v["grade"] == grade), cast[0]["reason"]),
+                "tokens_in": sum(v["tokens_in"] or 0 for v in cast), "tokens_out": sum(v["tokens_out"] or 0 for v in cast),
+                "votes": cast,
+            }
+        append_jsonl(path, {"question_id": r["id"], "run_id": run_id, "judge_version": version, **line, "provider": provider, "model": model})
+        print(f"{r['id']} {line['grade']}" + (f" ({', '.join(v['grade'] for v in cast)})" if votes > 1 else ""))
 
 
 # --- report ---
@@ -656,19 +683,25 @@ def report(run_id: str | None = None, out=print) -> None:
         out(f"\nHuman grades ({len(human)} of {len(rows)}): " + ", ".join(f"{g} {n}" for g, n in counts.items()))
     for version in JUDGE_VERSIONS:
         report_judge(run_id, version, human, out)
+    for path in sorted(RUNS_DIR.glob(f"{run_id}.judge-v*-x*.jsonl")):
+        report_judge(run_id, 0, human, out, path=path)
 
 
-def report_judge(run_id: str, version: int, human: dict[str, str], out) -> None:
-    jrows = read_jsonl(judge_file(run_id, version))
+def report_judge(run_id: str, version: int, human: dict[str, str], out, path: Path | None = None) -> None:
+    jrows = read_jsonl(path or judge_file(run_id, version))
     if jrows:
         judged = {j["question_id"]: j["grade"] for j in jrows}
         jin, jout = sum(j["tokens_in"] or 0 for j in jrows), sum(j["tokens_out"] or 0 for j in jrows)
         jc = cost_usd(jrows[0]["provider"], jrows[0]["model"], jin, jout)
-        out(f"\nJudge v{version} grades ({len(judged)}): " + ", ".join(f"{g} {sum(v == g for v in judged.values())}" for g in GRADES)
+        label = f"v{version}" if path is None else path.name.removeprefix(f"{run_id}.judge-").removesuffix(".jsonl")
+        split = [j["question_id"] for j in jrows if len({v["grade"] for v in j.get("votes", [])}) > 1]
+        if path is not None:
+            out(f"\nJudge {label}: votes split on " + (", ".join(split) or "none"))
+        out(f"\nJudge {label} grades ({len(judged)}): " + ", ".join(f"{g} {sum(v == g for v in judged.values())}" for g in GRADES)
             + f"; tokens {jin} in, {jout} out; cost " + (f"${jc:.4f}" if jc is not None else "n/a"))
         if human:
             a = agreement(human, judged)
-            out(f"Judge v{version} vs human: {a['match']} of {a['n']} exact matches" + (f" ({a['share']:.0%})" if a["share"] is not None else ""))
+            out(f"Judge {label} vs human: {a['match']} of {a['n']} exact matches" + (f" ({a['share']:.0%})" if a["share"] is not None else ""))
             for i, h, j in a["disagreements"]:
                 reason = next(x["reason"] for x in jrows if x["question_id"] == i)
                 out(f"  {i}: human {h}, judge {j}. {reason}")
@@ -699,6 +732,8 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(name, help=text)
         p.add_argument("--run", metavar="RUN_ID", help="default: the latest run")
     sub.choices["judge"].add_argument("--version", type=int, choices=JUDGE_VERSIONS, default=2)
+    sub.choices["judge"].add_argument("--votes", type=int, default=1, help="judge calls per answer; the grade is their majority")
+    sub.choices["judge"].add_argument("--pass", dest="pass_no", type=int, default=1, help="with --votes > 1: a repeat pass into its own file")
     args = parser.parse_args(argv)
 
     if args.command == "questions":
@@ -712,7 +747,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "grade":
         grade(args.run)
     elif args.command == "judge":
-        judge(args.run, version=args.version)
+        judge(args.run, version=args.version, votes=args.votes, pass_no=args.pass_no)
     else:
         report(args.run)
 
