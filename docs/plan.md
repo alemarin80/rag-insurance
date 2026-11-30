@@ -20,6 +20,18 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 12 | API default: `/ask` and `ask()` use `hybrid_bm25`, the best mode without the 20-second reranker. The BM25 index is built at startup | No |
 | End | Score the `test` questions once. Done: `hybrid_bm25` 0.976 / 0.871 nDCG@5 (original / reworded), measurably ahead of `hybrid` and `vector` on the original wording. The reranker shows no measurable gain on `test` | Queries, once |
 
+## Part 2: production concerns
+
+Part 1 measured search and answers. Part 2 adds what a service needs around them. Same rules: a spec, approval, code, a run and a README result per step.
+
+| Step | Change | Cost |
+| :---: | :--- | :--- |
+| 13 | Guardrails: input checks (prompt injection, off-topic, personal data) and output checks (citations, language) in `ask()` and `/ask`, scored on a committed attack and normal set ([spec](specs/step13-guardrails.md)) | Under $0.01 per run |
+| 14 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression | $0 |
+| 15 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report | About $0.02 |
+| 16 | Infrastructure as code: Terraform for the API and Postgres, validated and planned locally, no deploy | $0 |
+| 17 | Write-up: a short article on what was measured and what didn't help | $0 |
+
 ## Rules
 
 - Each step gets a spec, approval, code, a run and a result in the README with its flaws.
