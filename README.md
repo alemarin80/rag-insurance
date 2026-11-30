@@ -22,7 +22,7 @@ For each step, see [Score history](#score-history). For the order of work, see t
 
 The pipeline has six parts:
 
-- **Storage and retrieval** (`src/ingestion/`, `src/retrieval/`): PostgreSQL 16 with `pgvector` stores 768-dimension `gemini-embedding-2-preview` embeddings in an HNSW (Hierarchical Navigable Small World) index. A GIN (Generalized Inverted Index) over `to_tsvector('norwegian', ...)` provides PostgreSQL keyword search. `hybrid` merges the vector and keyword result lists with Reciprocal Rank Fusion (RRF). BM25 (`src/retrieval/bm25.py`) is a separate word search in memory. Only the retrieval evaluation uses it.
+- **Storage and retrieval** (`src/ingestion/`, `src/retrieval/`): PostgreSQL 16 with `pgvector` stores 768-dimension `gemini-embedding-2-preview` embeddings in an HNSW (Hierarchical Navigable Small World) index. A GIN (Generalized Inverted Index) over `to_tsvector('norwegian', ...)` provides PostgreSQL keyword search. `hybrid` merges the vector and keyword result lists with Reciprocal Rank Fusion (RRF). BM25 (`src/retrieval/bm25.py`) is a separate word search in memory. `hybrid_bm25` merges it with the vector side, and is the API default.
 - **Grounded generation** (`src/generation/rag.py`): `ask()` retrieves the top chunks, then the configured LLM returns a Pydantic-validated answer with `[doc_name, page_number, quote]` citations. It refuses when the retrieved excerpts don't answer the question.
 - **Retrieval evaluation** (`src/evals/retrieval_eval.py`): Scores each search method on the committed questions in `data/retrieval_eval.jsonl`, with no LLM call. Every run is logged to `results/retrieval_runs.jsonl`, and its per-question rankings to `results/runs/`. See [Retrieval improvement](#retrieval-improvement).
 - **Answer evaluation** (`src/evals/generation_eval.py`): Answers 20 committed questions (`data/generation_eval.jsonl`), checks each answer's citations in code, and compares an LLM judge with human grades (`data/generation_grades.jsonl`). See [Answer evaluation](#answer-evaluation-step-6).
@@ -52,9 +52,9 @@ The project has two different word searches. BM25 doesn't use the PostgreSQL key
 | Method | How it searches | Used in |
 | :--- | :--- | :--- |
 | `vector` | By meaning: cosine similarity of the question and chunk embeddings | `--mode vector`, the API |
-| `hybrid` | `vector` plus PostgreSQL keyword search (`plainto_tsquery`), merged with RRF. A chunk matches the keyword side only if it contains every word of the question, after stemming and without stop words | `--mode hybrid`, the API default, `run_eval` |
+| `hybrid` | `vector` plus PostgreSQL keyword search (`plainto_tsquery`), merged with RRF. A chunk matches the keyword side only if it contains every word of the question, after stemming and without stop words | `--mode hybrid`, `run_eval` |
 | `bm25` | BM25 in memory (`src/retrieval/bm25.py`). Every chunk gets a score for each question word it contains, weighted by how rare the word is | `--mode bm25` only |
-| `hybrid_bm25` | `vector` plus `bm25`, merged with RRF: the top 30 chunks of each side, scored `1 / (60 + rank)` per side | `--mode hybrid_bm25` only |
+| `hybrid_bm25` | `vector` plus `bm25`, merged with RRF: the top 30 chunks of each side, scored `1 / (60 + rank)` per side | `--mode hybrid_bm25`, the API default, the answer evaluation |
 | `hybrid_bm25_rerank` | The `hybrid_bm25` top 20, reordered by the cross-encoder `BAAI/bge-reranker-v2-m3`, which reads the question and each chunk together | `--mode hybrid_bm25_rerank` only |
 | `hybrid_bm25_rerank_gte` | The same, with the lighter cross-encoder `Alibaba-NLP/gte-multilingual-reranker-base` (600 MB, against 2.2 GB) | `--mode hybrid_bm25_rerank_gte` only |
 

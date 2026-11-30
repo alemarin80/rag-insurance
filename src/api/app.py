@@ -2,7 +2,7 @@
 
 Endpoints:
     GET  /health   - Verifies Postgres connectivity.
-    POST /ask      - Runs hybrid/vector RAG and returns grounded answer + citations.
+    POST /ask      - Runs RAG (default hybrid_bm25) and returns grounded answer + citations.
     POST /feedback - Logs thumbs-up/down user feedback to Postgres for eval loops.
 
 Usage:
@@ -21,6 +21,9 @@ from src.retrieval.search import RetrievedChunk
 async def lifespan(app: FastAPI):
     """Ensure the DB schema, including the feedback table, exists on startup."""
     init_schema()
+    from src.retrieval import bm25
+
+    bm25.get_index()  # build the in-memory BM25 index once, not on the first request
     yield
 
 
@@ -29,7 +32,7 @@ app = FastAPI(title="Insurance RAG API", lifespan=lifespan)
 
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=3)
-    mode: str = Field(default="hybrid", pattern="^(vector|hybrid)$")
+    mode: str = Field(default="hybrid_bm25", pattern="^(vector|hybrid|bm25|hybrid_bm25)$")  # hybrid_bm25: best without a reranker (steps 4-5)
     top_k: int = Field(default=5, ge=1, le=20)
 
 

@@ -17,6 +17,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 9 | Judge majority of 3: `judge --votes 3` ([spec](specs/step9-judge-majority.md)). Done: majorities repeat on 18 of 20 answers against about 16 for single votes, but agree no more with the human grades (15 and 14 of 20, against 14.8 for a single vote). Most disagreements are systematic: refusals graded as no refusal | No |
 | 10 | Judge v3: "not in the excerpts" counts as a trap refusal ([spec](specs/step10-judge-trap-rule.md)). Done: on the step 6 answers traps 5 of 5 (v2: 3); on the held-out step 8 answers no change, as v2 already got the traps right. Answerable misses unchanged (`q092`, `q088`, `q029`, `q033`). Default stays v2 | No |
 | 11 | Answer language: prompt line and a `language` check, checks version 3 ([spec](specs/step11-answer-language.md)). Done: `q033` back in Norwegian, 20 of 20 pass; human grades 17 correct, 2 partly, 1 wrong | No |
+| 12 | API default: `/ask` and `ask()` use `hybrid_bm25`, the best mode without the 20-second reranker. The BM25 index is built at startup | No |
 | End | Score the `test` questions once | Queries, once |
 
 ## Rules
