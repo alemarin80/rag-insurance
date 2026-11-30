@@ -33,6 +33,10 @@ from pydantic import BaseModel, Field
 from src.evals import retrieval_eval as rev
 from src.evals.retrieval_eval import append_jsonl, normalize, read_jsonl, sha256, write_jsonl
 from src.ingestion.contexts import context_in_use
+# Shared with the output guardrails (step 13).
+from src.guardrails import (  # noqa: F401
+    ENGLISH_WORDS, NORWEGIAN_WORDS, check_language, check_page_real, check_quote_real, chunk_pages, looks_english, quote_in,
+)
 from src.generation.rag import HEADER, PROMPT, RagAnswer, ask_detailed, build_prompt
 from src.llm import (
     EMBED_DIM,
@@ -60,9 +64,6 @@ SCHEMA = 1
 # Version 3 (2026-11-30): adds the language check (step 11).
 CHECKS_VERSION = 3
 
-# Common short words, to tell an English answer from a Norwegian one (step 11).
-ENGLISH_WORDS = {"the", "and", "is", "you", "of", "to", "not", "in", "for", "are", "this", "be", "it", "that", "with", "if"}
-NORWEGIAN_WORDS = {"og", "er", "ikke", "som", "det", "du", "av", "til", "på", "med", "en", "et", "har", "kan", "at", "om"}
 
 # Hand-written traps: the policies are about home, travel and car insurance.
 NEW_TRAPS = [
@@ -155,13 +156,6 @@ def make_questions() -> None:
 
 # --- code checks (pure functions) ---
 
-def chunk_pages(chunk: dict) -> set[tuple[str, int]]:
-    """Every (doc_name, page_number) a chunk comes from, including the extra sources of merged copies."""
-    pages = {(chunk["doc_name"], chunk["page_number"])}
-    pages |= {(s["doc_name"], s["page_number"]) for s in chunk.get("sources") or []}
-    return pages
-
-
 def chunk_docs(chunk: dict) -> set[str]:
     return {doc for doc, _ in chunk_pages(chunk)}
 
@@ -185,33 +179,6 @@ def other_policy_citations(citations: list[dict], policies: list[str]) -> list[s
     return sorted({c["doc_name"] for c in citations if c["doc_name"] not in policies})
 
 
-def quote_in(quote: str, text: str) -> bool:
-    """The quote is in the normalized text. A quote shortened with "..." counts if its parts appear in order."""
-    parts = [normalize(x) for x in re.split(r"\.\.\.|…", quote)]
-    parts = [x for x in parts if x]
-    pos = 0
-    for x in parts:
-        i = text.find(x, pos)
-        if i < 0:
-            return False
-        pos = i + len(x)
-    return bool(parts)
-
-
-def check_quote_real(citations: list[dict], chunks: list[dict]) -> bool:
-    """Each quote is in one of the chunks, after the scorer's text cleanup (case and spacing)."""
-    texts = [normalize(c["content"]) for c in chunks]
-    return bool(citations) and all(
-        any(quote_in(c["quote"], t) for t in texts) for c in citations
-    )
-
-
-def check_page_real(citations: list[dict], chunks: list[dict]) -> bool:
-    """Each cited doc_name and page_number belongs to one of the chunks (merged-copy sources count)."""
-    real = set().union(*(chunk_pages(c) for c in chunks)) if chunks else set()
-    return bool(citations) and all((c["doc_name"], c["page_number"]) in real for c in citations)
-
-
 def check_cites_answer(citations: list[dict], chunks: list[dict], answer: str) -> bool:
     """At least one citation points to a chunk that contains the answer sentence."""
     holders = [c for c in chunks if rev.contains_answer(c["content"], answer)]
@@ -226,19 +193,6 @@ def check_context_recall(chunks: list[dict], answer: str) -> bool:
 def check_refusal(is_covered: bool, is_trap: bool) -> bool:
     """Traps must be refused (not covered). Answerable questions must be answered (covered)."""
     return (not is_covered) if is_trap else is_covered
-
-
-def looks_english(text: str) -> bool:
-    """True if the text has at least 3 common English words and more of them than common Norwegian words."""
-    words = re.findall(r"[a-zæøå]+", text.lower())
-    en = sum(w in ENGLISH_WORDS for w in words)
-    no = sum(w in NORWEGIAN_WORDS for w in words)
-    return en >= 3 and en > no
-
-
-def check_language(question: str, answer: str) -> bool:
-    """The answer is not English when the question is Norwegian (all questions here are Norwegian)."""
-    return looks_english(question) or not looks_english(answer)
 
 
 def run_checks(

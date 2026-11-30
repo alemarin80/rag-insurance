@@ -2,7 +2,8 @@
 
 Endpoints:
     GET  /health   - Verifies Postgres connectivity.
-    POST /ask      - Runs RAG (default hybrid_bm25) and returns grounded answer + citations.
+    POST /ask      - Runs RAG (default hybrid_bm25) and returns grounded answer + citations,
+                     with the guardrail record (step 13) as `guard`.
     POST /feedback - Logs thumbs-up/down user feedback to Postgres for eval loops.
 
 Usage:
@@ -13,7 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from src.ingestion.db import get_conn, init_schema
-from src.generation.rag import ask, Citation
+from src.generation.rag import ask_detailed, Citation
 from src.retrieval.search import RetrievedChunk
 
 
@@ -59,6 +60,7 @@ class AskResponse(BaseModel):
     citations: list[Citation]
     latency_ms: int
     chunks: list[ChunkOut] = []
+    guard: dict = {}  # input and output guardrail results; empty with GUARDRAILS=0
 
 
 class FeedbackRequest(BaseModel):
@@ -82,13 +84,17 @@ def health():
 @app.post("/ask", response_model=AskResponse)
 def ask_endpoint(req: AskRequest):
     """Answer an insurance policy question with grounded citations."""
-    ans, chunks, ms = ask(req.question, mode=req.mode, top_k=req.top_k)
+    r = ask_detailed(req.question, mode=req.mode, top_k=req.top_k)
+    guard = r.guard
+    if "input" in guard:  # don't echo the question back; say only what was masked
+        guard = {**guard, "input": {k: v for k, v in guard["input"].items() if k != "question"}}
     return AskResponse(
-        is_covered_in_context=ans.is_covered_in_context,
-        answer=ans.answer,
-        citations=ans.citations,
-        latency_ms=ms,
-        chunks=[ChunkOut.from_chunk(c) for c in chunks],
+        is_covered_in_context=r.answer.is_covered_in_context,
+        answer=r.answer.answer,
+        citations=r.answer.citations,
+        latency_ms=r.latency_ms,
+        chunks=[ChunkOut.from_chunk(c) for c in r.chunks],
+        guard=guard,
     )
 
 
