@@ -1,6 +1,6 @@
 # Step 10: judge v3, trap rule
 
-Status: approved 2026-11-30, with grades carried over from step 6 where the facts are the same.
+Status: approved 2026-11-30, with grades carried over from step 6 where the facts are the same. Done 2026-11-30: traps 5 of 5 on the step 6 answers (v2: 3), no change on the held-out step 8 answers. The default stays v2. See the README section "Judge v3: trap rule (step 10)".
 
 ## Goal
 

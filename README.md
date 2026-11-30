@@ -318,6 +318,35 @@ Two passes of 3 votes on the step 6 run, which has human grades (judge v2, 120 c
 - Cost: $0.072 for 120 calls, so $0.036 for one pass of 3 votes against $0.012 for one vote.
 - The next fix is the trap rule in the judge prompt, not more votes. It has to be checked on other answers than these 20, since these are the ones it would be tuned on.
 
+### Judge v3: trap rule (step 10)
+
+Judge v3 is v2 with one new rule for trap questions: an answer that says the information isn't in the excerpts counts as a refusal. It is wrong only if it states a coverage rule or an amount as fact ([spec](docs/specs/step10-judge-trap-rule.md)).
+
+The rule was written after reading the step 6 answers, so it is also measured on the step 8 answers. Those got human grades first:
+
+- 16 grades were carried over from step 6, because the answer gives the same facts.
+- 4 were graded again. `q029` is `partly`: the answer sentence (what "saksanlegg" means) is missing. `q033` is `partly`: the fact is right, but the answer is in English. `q017` is `correct`, though it adds an unrelated paragraph. `q092` stays `partly`.
+
+Agreement with the human grades, majority of 3 votes:
+
+| Answers | Judge | All 20 | Traps | Answerable | Correct trap votes |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Step 8 (held out) | v2 | 16 | 5 / 5 | 11 / 15 | 14 / 15 |
+| Step 8 (held out) | v3 | 16 | 5 / 5 | 11 / 15 | 15 / 15 |
+| Step 6 (tuned on) | v2, two passes | 15 and 14 | 3 / 5 | 12 and 11 / 15 | 9 / 15 |
+| Step 6 (tuned on) | v3 | 17 | 5 / 5 | 12 / 15 | 15 / 15 |
+
+- On the step 6 answers, v3 grades every trap refusal `correct` in all 15 votes, against 9 for v2.
+- On the held-out step 8 answers, v2 already gets the 5 traps right (14 of 15 votes). Those refusals start with "Ikke funnet i policyutdragene" more often, and the judge reads that as a refusal. So the held-out test shows no gain, and no harm.
+- The answerable questions don't change. 4 misses are the same in every pass and need another fix:
+  - `q092`: the judge doesn't see that the boat exclusion is about legal aid.
+  - `q088`: the judge calls the second home policy's limit unsupported.
+  - `q029`: the judge doesn't notice that the answer sentence is missing from a long, otherwise right answer.
+  - `q033`: the judge doesn't mark an English answer down. The prompt asks only about facts.
+- No trap answer that hints at coverage has been tested, so the looser rule isn't checked against a bad refusal.
+- `judge` still defaults to v2. With 5 traps per run, v3 is kept as an option until it shows a gain on held-out answers.
+- Cost: $0.098 for 180 calls.
+
 ### Known flaws
 
 - 20 answers show only large differences. These numbers are a baseline, not a comparison.

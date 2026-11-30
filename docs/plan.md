@@ -15,6 +15,7 @@ Evaluation comes first. Each step changes one thing and logs one result.
 | 7 | Contextual retrieval: an LLM-written context per chunk, used by search only ([spec](specs/step7-contextual-retrieval.md)). Done: no measurable difference on any of the 6 runs (-0.032 to -0.001 nDCG@5). Helps questions that name a point (`q046`), hurts questions on the legal-aid terms all PDFs share. Search is back to the chunk text alone; the answer run was skipped | All chunks |
 | 8 | Citation file names: the prompt labels file and page apart, and the answer schema allows only the retrieved files ([spec](specs/step8-citation-doc-name.md)). Done: every citation names a real PDF; `q031` passes 3 more checks, `q066` fails a quote check by one letter | No |
 | 9 | Judge majority of 3: `judge --votes 3` ([spec](specs/step9-judge-majority.md)). Done: majorities repeat on 18 of 20 answers against about 16 for single votes, but agree no more with the human grades (15 and 14 of 20, against 14.8 for a single vote). Most disagreements are systematic: refusals graded as no refusal | No |
+| 10 | Judge v3: "not in the excerpts" counts as a trap refusal ([spec](specs/step10-judge-trap-rule.md)). Done: on the step 6 answers traps 5 of 5 (v2: 3); on the held-out step 8 answers no change, as v2 already got the traps right. Answerable misses unchanged (`q092`, `q088`, `q029`, `q033`). Default stays v2 | No |
 | End | Score the `test` questions once | Queries, once |
 
 ## Rules
