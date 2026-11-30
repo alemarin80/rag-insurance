@@ -1,6 +1,6 @@
 # Step 8: citation document names
 
-Status: approved 2026-11-30.
+Status: approved 2026-11-30. Done 2026-11-30: run `20261130T065604955892Z-generation`, every citation names a retrieved PDF. See the README section "Citation file names (step 8)".
 
 ## Goal
 

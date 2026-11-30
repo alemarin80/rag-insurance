@@ -13,7 +13,7 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Cost of the reranker:** about 18 to 20 seconds per question on an 8-core CPU, against 10 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
 - **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably.
 - **Chunk contexts (step 7):** an LLM-written sentence in front of each chunk, saying where it sits in the policy, changed nDCG@5 by -0.032 to -0.001: no measurable difference. It helped a question that names a point and hurt questions about the legal-aid terms that all five PDFs share. See [Chunk contexts](#chunk-contexts-step-7).
-- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. See [Answer evaluation](#answer-evaluation-step-6).
+- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. Step 8 limits citations to the retrieved file names. See [Answer evaluation](#answer-evaluation-step-6).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
@@ -276,6 +276,30 @@ So the judge still isn't a replacement for human grades. The gain from v1 to v2 
 ### Change after the first run
 
 The first version of two checks was too strict: right policy passed 4 of 15 and quote is real 10 of 15. In 8 of the 15 questions the answer sentence is in more than one policy, and the generator shortens quotes with "...". Checks version 2 accepts any policy that contains the answer sentence, and quotes whose parts appear in order. `recheck` recomputed the saved answers with no new API calls.
+
+### Citation file names (step 8)
+
+In the step 6 run, `q031` cited the document `fremtind_bil_ansvar.pdf | side 2`: the generator copied the chunk header `[fremtind_bil_ansvar.pdf | side 2]` from the prompt. The answer was right, but it failed 3 checks ([spec](docs/specs/step8-citation-doc-name.md)). Two changes in `src/generation/rag.py`:
+
+- The header labels the file and the page apart: `[Dokument: fremtind_bil_ansvar.pdf, side: 2]`.
+- The answer schema allows only the file names of the 5 retrieved chunks, as an enum in the structured output. The model can't return another name.
+
+Run `20261130T065604955892Z-generation`, against the step 6 run:
+
+| Check | Step 6 | Step 8 |
+| :--- | ---: | ---: |
+| Refusal | 19 / 20 | 19 / 20 |
+| Context recall | 14 / 15 | 14 / 15 |
+| Right policy | 13 / 15 | 14 / 15 |
+| Quote is real | 13 / 15 | 12 / 15 |
+| Page is real | 13 / 15 | 14 / 15 |
+| Cites the answer | 13 / 15 | 14 / 15 |
+
+- All citations name one of the 5 PDFs. `q031` now passes right policy, page is real and cites the answer.
+- `q066` newly fails quote is real: the quote says "ulykkestilfellet" where the policy says "ulykkestilfelle". The answer gives the same facts as before. This is a new random slip, not caused by the change.
+- Judge v2 (`gpt-5-nano`) graded 18 correct, 1 partly, 1 wrong. The only change is `t01`, from wrong to correct, the same refusal that v1 graded correct. No new human grades: no answer changed its facts.
+- Cost: $0.030 for the answers and $0.011 for the judge.
+- The bug happened once in 20 answers, so one clean run doesn't prove it's gone. The enum does: a name outside the retrieved files fails validation.
 
 ### Known flaws
 
