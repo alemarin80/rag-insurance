@@ -2,19 +2,28 @@
 
 This repository builds a retrieval-augmented generation (RAG) pipeline over Norwegian insurance policy terms (*forsikringsvilkår*) without an orchestration framework, and improves its retrieval one measured step at a time. Each change gets a spec, a score on a fixed set of questions, and a written verdict, including when the change shows no measurable gain. It is for engineers who want a small, readable example of evaluation-first RAG work: hybrid retrieval, citation-grounded answers, and a retrieval evaluation that needs no LLM judge.
 
-To run it, see [Quickstart](#quickstart): you can ask policy questions through an API and score retrieval with the committed questions.
+To try it, you need Docker, Python 3.10 or later, a Gemini API key (embeddings, free tier), an OpenAI API key (answers and judge), and the five policy PDFs. The repository doesn't ship the PDFs; their file names are in `data/retrieval_eval.jsonl`. Then:
+
+```bash
+docker compose up -d && pip install -r requirements.txt
+python -m src.ingestion.ingest                                   # PDFs in data/policies/
+python -m src.evals.retrieval_eval run --mode hybrid_bm25        # no LLM call
+uvicorn src.api.app:app                                          # POST /ask
+```
+
+For every step, see [Quickstart](#quickstart).
 
 This repository doesn't include a web UI, authentication, or the policy PDFs.
 
 ## Results at a glance
 
 - **Final scores (`test`, scored once):** `hybrid_bm25` scores nDCG@5 0.976 on the original wording and 0.871 on the reworded one, against 0.836 and 0.752 for `vector`. It beats `hybrid` measurably on the original wording (+0.125). The reranker gives no measurable gain on `test`. See [Final scores](#final-scores-on-the-test-questions).
-- **Best search method:** `hybrid_bm25`, the API default: vector search plus BM25 word search, merged with Reciprocal Rank Fusion (RRF). Adding a cross-encoder reranker (`hybrid_bm25_rerank`) helped on `dev` (nDCG@5 0.829 against 0.722 on the reworded questions) but not measurably on `test`, and it takes about 30 seconds per question.
-- **Measurable gains:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4).
+- **Chosen search method:** `hybrid_bm25`, the API default: vector search plus BM25 word search, merged with Reciprocal Rank Fusion (RRF). It is chosen for speed, not because it scores highest: adding a cross-encoder reranker (`hybrid_bm25_rerank`) scores higher in 3 of 4 columns, but its gain is measurable only on `dev` (nDCG@5 0.829 against 0.722 on the reworded questions), not on `test`, and it takes about 30 seconds per question against 20 ms.
+- **Measurable gains on `dev`:** two. The reranker on the reworded wording, +0.107 nDCG@5 (step 5). `hybrid_bm25` against `hybrid` (vector plus PostgreSQL keyword search) on the original wording, +0.105 (step 4). `test` confirms step 4 (+0.125), not step 5.
 - **Cost of the reranker:** about 18 to 30 seconds per question on an 8-core CPU, against 20 ms without it. A lighter reranker takes about 7 seconds but keeps no measurable gain. The API doesn't use either.
 - **Chunk changes:** table-aware extraction, sentence chunking and storing identical chunks once made the chunks cleaner, but none changed retrieval measurably.
 - **Chunk contexts (step 7):** an LLM-written sentence in front of each chunk, saying where it sits in the policy, changed nDCG@5 by -0.032 to -0.001: no measurable difference. It helped a question that names a point and hurt questions about the legal-aid terms that all five PDFs share. See [Chunk contexts](#chunk-contexts-step-7).
-- **Answers (step 6):** 18 of 20 answers were graded correct by hand and 1 partly correct, and all 5 trap questions were refused. The one wrong answer came from search missing the right chunk. An LLM judge agreed with the human grades on 16 of 20, and on 17 of 20 when it also saw the policy passage. Its grades still vary between runs. Later steps fixed citation file names (step 8) and the answer language (step 11); a majority of 3 judge votes repeats more but agrees no more with the human grades (step 9). See [Answer evaluation](#answer-evaluation-step-6).
+- **Answers (steps 6 and 8 to 11):** in the latest run (step 11), 17 of 20 answers were graded correct by hand, 2 partly correct and 1 wrong, and all 5 trap questions were refused. The wrong answer comes from search missing the right chunk. Steps 8 and 11 fixed citation file names and the answer language. An LLM judge (`gpt-5-nano`) agrees with the human grades on about 15 of 20 answers. A majority of 3 judge votes repeats more often but agrees no more with the human grades (step 9), and most disagreements are systematic. See [Answer evaluation](#answer-evaluation-step-6).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
@@ -52,7 +61,7 @@ The project has two different word searches. BM25 doesn't use the PostgreSQL key
 
 | Method | How it searches | Used in |
 | :--- | :--- | :--- |
-| `vector` | By meaning: cosine similarity of the question and chunk embeddings | `--mode vector`, the API |
+| `vector` | By meaning: cosine similarity of the question and chunk embeddings | `--mode vector`, `/ask` with `"mode": "vector"` |
 | `hybrid` | `vector` plus PostgreSQL keyword search (`plainto_tsquery`), merged with RRF. A chunk matches the keyword side only if it contains every word of the question, after stemming and without stop words | `--mode hybrid`, `run_eval` |
 | `bm25` | BM25 in memory (`src/retrieval/bm25.py`). Every chunk gets a score for each question word it contains, weighted by how rare the word is | `--mode bm25` only |
 | `hybrid_bm25` | `vector` plus `bm25`, merged with RRF: the top 30 chunks of each side, scored `1 / (60 + rank)` per side | `--mode hybrid_bm25`, the API default, the answer evaluation |
@@ -112,8 +121,8 @@ Both models run in float32 on the CPU. The lighter model, `hybrid_bm25_rerank_gt
 
 What the history shows:
 
-- The choice of search method matters most. The reranker is the largest gain, and the only one measurable on the reworded wording. `hybrid_bm25` against `hybrid` is measurable on the original wording: +0.105 (95% interval +0.036 to +0.178). On the reworded wording it's +0.067, which isn't measurable.
-- The lighter reranker keeps none of the gain. Against bge it is -0.077 on the reworded wording (95% interval -0.151 to -0.004, measurably worse) and -0.055 on the original (-0.126 to +0.015, no measurable difference). It takes a median of about 7 seconds per question, against 18 to 20 seconds for bge, and is still far slower than the 10 ms without a reranker.
+- The choice of search method matters most. On `dev`, the reranker is the largest gain, and the only one measurable on the reworded wording. The `test` questions don't confirm it (see [Final scores](#final-scores-on-the-test-questions)). `hybrid_bm25` against `hybrid` is measurable on the original wording: +0.105 (95% interval +0.036 to +0.178). On the reworded wording it's +0.067, which isn't measurable.
+- The lighter reranker keeps none of the gain. Against bge it is -0.077 on the reworded wording (95% interval -0.151 to -0.004, measurably worse) and -0.055 on the original (-0.126 to +0.015, no measurable difference). It takes a median of about 7 seconds per question, against 18 to 20 seconds for bge, and is still far slower than the 20 ms without a reranker.
 - The chunk changes (steps 2a, 2b and 3) leave the scores about where they started. From the starting chunks to step 3, no method changed measurably on either wording. The mean change is between -0.014 and +0.028.
 - Under the flat means, single questions move both ways. For example, `vector` on the reworded wording got better on 12 questions and worse on 16 from the starting chunks to step 3.
 - Retrieval scoring can't show what the chunk changes were for. Tables that keep covered and excluded items apart, and chunks that end at sentence ends, should help the answers. Step 6 scores answers only on the final chunks, so it can't show that gain either.
@@ -411,7 +420,7 @@ Run `20261130T091945686897Z-generation` (checks version 3), against step 8:
 | `python -m src.evals.generation_eval run` | Answers the 20 questions and runs the checks (paid generator calls) |
 | `python -m src.evals.generation_eval recheck` | Recomputes the checks of a saved run, no API call |
 | `python -m src.evals.generation_eval grade` | Grades the answers by hand. You can stop and resume |
-| `python -m src.evals.generation_eval judge` | Grades the answers with the judge LLM (paid). `--version 1` gives it only the answer sentence, `--version 2` (default) also the passage |
+| `python -m src.evals.generation_eval judge` | Grades the answers with the judge LLM (paid). `--version 1` gives it only the answer sentence, `--version 2` (default) also the passage, `--version 3` also the looser trap rule. `--votes 3` takes the majority of 3 calls per answer, and `--pass 2` writes a repeat pass to its own file |
 | `python -m src.evals.generation_eval report` | Shows the checks, grades and judge agreement |
 
 `grade`, `judge`, `report` and `recheck` take `--run RUN_ID` and default to the latest run. Set `JUDGE_PROVIDER` and `JUDGE_MODEL` to a different model than the generator.
@@ -466,8 +475,8 @@ To run the pipeline:
    OPENAI_API_KEY=OPENAI_KEY
    LLM_PROVIDER=openai
    LLM_MODEL=gpt-5-mini
-   JUDGE_PROVIDER=gemini
-   JUDGE_MODEL=gemini-4-hydrogen
+   JUDGE_PROVIDER=openai
+   JUDGE_MODEL=gpt-5-nano
    SIM_PROVIDER=openai
    SIM_MODEL=gpt-5-nano
    ```
@@ -494,13 +503,15 @@ To run the pipeline:
 
    The questions were written from five specific policy PDFs, whose file names are in `data/retrieval_eval.jsonl`. With other PDFs, `python -m src.evals.retrieval_eval answers` lists the answer sentences that no chunk contains, and those questions score 0.
 
-1. Optional: run the [old end-to-end evaluation](#old-end-to-end-evaluation). It makes paid LLM calls for the answers and the judge:
+1. Optional: run the [answer evaluation](#answer-evaluation-step-6). It makes paid LLM calls for the 20 answers (about $0.03) and the judge (about $0.01):
 
    ```bash
-   python -m src.evals.run_eval
+   python -m src.evals.generation_eval embed
+   python -m src.evals.generation_eval run
+   python -m src.evals.generation_eval judge
    ```
 
-1. Optional: start the API. Skip this step if you only run evals, because `run_eval` calls the pipeline directly:
+1. Optional: start the API. Skip this step if you only run evals, because they call the pipeline directly:
 
    ```bash
    uvicorn src.api.app:app --reload
@@ -525,7 +536,7 @@ The generator, the judge, and the simulator can each use Gemini, OpenAI, or Anth
 
 If you leave a role's provider unset, it falls back to `LLM_PROVIDER`. The model falls back to `LLM_MODEL` only when the provider is the same, otherwise to the provider default in `src/llm.py`.
 
-The docstring of `src/llm.py` lists suggested models and marks which ones the smoke test has run. Use a judge from a different provider than the generator to avoid self-preference bias. `run_eval` and `simulate_users` refuse to start when any two of the three roles (generator, judge, simulator) use the same provider and model. To allow it on purpose, set `ALLOW_SAME_MODELS=1`. Embeddings always use Gemini, so a Gemini API key is required in every setup.
+The docstring of `src/llm.py` lists suggested models and marks which ones the smoke test has run. Use a judge from a different provider than the generator to avoid self-preference bias when you can. The answer evaluation here uses `gpt-5-nano` to judge `gpt-5-mini`: the same provider, a different model, because the Gemini key had no credit. `run_eval` and `simulate_users` refuse to start when any two of the three roles (generator, judge, simulator) use the same provider and model. To allow it on purpose, set `ALLOW_SAME_MODELS=1`. Embeddings always use Gemini, so a Gemini API key is required in every setup.
 
 The effort setting maps to `reasoning.effort` for OpenAI reasoning models (`gpt-5*`, `o*`) and to `thinking_level` for Gemini. Anthropic and `gpt-4*` models ignore it. A lower effort cuts latency and cost, and it can lower answer quality, so keep the judge at `default` unless you have measured the effect.
 
