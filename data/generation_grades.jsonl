@@ -19,3 +19,23 @@
 {"question_id": "t04", "run_id": "20261129T124719788918Z-generation", "grade": "correct", "note": "", "time": "2026-11-29T15:55:23+00:00"}
 {"question_id": "t05", "run_id": "20261129T124719788918Z-generation", "grade": "correct", "note": "", "time": "2026-11-29T15:55:43+00:00"}
 {"question_id": "q092", "run_id": "20261129T124719788918Z-generation", "grade": "partly", "note": "legal-aid exclusion; answer reads as if the boat itself is not covered", "time": "2026-11-29T16:25:57+00:00", "regraded": true}
+{"question_id": "q046", "run_id": "20261130T065604955892Z-generation", "grade": "wrong", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q092", "run_id": "20261130T065604955892Z-generation", "grade": "partly", "note": "same mix-up as step 6: reads as if the boat isn't insured", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q016", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q031", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q088", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q071", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q017", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "fact there; adds an unrelated paragraph on legal aid", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q032", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q029", "run_id": "20261130T065604955892Z-generation", "grade": "partly", "note": "the answer sentence (meaning of saksanlegg) is missing", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q083", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q051", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q039", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q057", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q066", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "q033", "run_id": "20261130T065604955892Z-generation", "grade": "partly", "note": "right fact, but the answer is in English", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "t01", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "t02", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "t03", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "t04", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
+{"question_id": "t05", "run_id": "20261130T065604955892Z-generation", "grade": "correct", "note": "carried from step 6 run", "time": "2026-11-30T07:46:18+00:00"}
