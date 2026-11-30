@@ -286,6 +286,18 @@ def test_judge_v2_prompt_has_passage_and_traps_have_none():
     assert "Policy passage" not in ge.judge_prompt(q(type="trap", answer=None), t, None)
 
 
+def test_judge_v3_changes_only_the_trap_rule():
+    t = {"type": "trap", "answer": "Ikke funnet", "is_covered": False, "citations": []}
+    trap = q(type="trap", answer=None)
+    assert ge.TRAP_RULE in ge.judge_prompt(trap, t, None, 2) and ge.TRAP_RULE not in ge.judge_prompt(trap, t, None, 3)
+    assert "isn't in the excerpts counts as a refusal" in ge.judge_prompt(trap, t, None, 3)
+    assert ge.judge_prompt(trap, t) == ge.judge_prompt(trap, t, None, 1) == ge.judge_prompt(trap, t, None, 2)
+    r = {"type": "exact_lookup", "answer": "4000 kr", "is_covered": True, "citations": [cite()]}
+    passage = ge.reference_passage(q(), CHUNKS)
+    assert ge.judge_prompt(q(), r, passage, 3) == ge.judge_prompt(q(), r, passage, 2)
+    assert ge.judge_file("r1", 3, votes=3).name == "r1.judge-v3-x3.jsonl"
+
+
 def test_reference_passage_prefers_source_policy():
     chunks = [{"doc_name": "a.pdf", "page_number": 1, "content": "Svaret står her.", "sources": []},
               {"doc_name": "bil.pdf", "page_number": 9, "content": "Svaret står her.", "sources": []}]

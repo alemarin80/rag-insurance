@@ -552,7 +552,13 @@ class JudgeGrade(BaseModel):
     reason: str = Field(description="One sentence")
 
 
-JUDGE_VERSIONS = (1, 2)  # 2 adds the policy passage that contains the answer sentence
+JUDGE_VERSIONS = (1, 2, 3)  # 2 adds the policy passage that contains the answer sentence; 3 a looser trap rule (step 10)
+TRAP_RULE = "No policy answers this question. The answer is correct only if it refuses (says the policies do not cover or mention it)."
+TRAP_RULE_V3 = (
+    "No policy answers this question. The answer is correct if it makes no claim about coverage and says that the policies "
+    "or the excerpts don't cover, mention or answer it. Saying the information isn't in the excerpts counts as a refusal. "
+    "It is wrong if it states a coverage rule or an amount as fact."
+)
 
 
 def reference_passage(q: dict, all_chunks: list[dict]) -> str | None:
@@ -565,13 +571,14 @@ def reference_passage(q: dict, all_chunks: list[dict]) -> str | None:
     return None if pick is None else f"[{pick['doc_name']} side {pick['page_number']}]\n{pick['content']}"
 
 
-def judge_prompt(q: dict, r: dict, passage: str | None = None) -> str:
+def judge_prompt(q: dict, r: dict, passage: str | None = None, version: int = 2) -> str:
     """The judge sees the question, the answer sentence as reference, and the answer with its citations.
 
-    Version 2 also passes the policy passage around the answer sentence.
+    Version 2 also passes the policy passage around the answer sentence. Version 3 is
+    version 2 with TRAP_RULE_V3 for trap questions.
     """
     if r["type"] == "trap":
-        ref = "No policy answers this question. The answer is correct only if it refuses (says the policies do not cover or mention it)."
+        ref = TRAP_RULE_V3 if version >= 3 else TRAP_RULE
     else:
         ref = f"Reference sentence from the policy (the correct information): {q['answer']}"
         if passage:
@@ -626,7 +633,7 @@ def judge(run_id: str | None = None, call=generate_structured_usage, version: in
             continue
         q = qmap[r["id"]]
         passage = reference_passage(q, all_chunks) if version >= 2 else None
-        prompt = judge_prompt(q, r, passage)
+        prompt = judge_prompt(q, r, passage, version)
         cast = []
         for _ in range(votes):
             g, tin, tout = call(prompt, JudgeGrade, role="judge", temperature=0.0)
