@@ -10,7 +10,7 @@ Select the provider and model with env vars (or function arguments):
         Reasoning effort per role. Defaults: llm=low, sim=low, judge=default (provider default).
 
 API keys are read by each SDK: GEMINI_API_KEY (or GOOGLE_API_KEY), OPENAI_API_KEY,
-ANTHROPIC_API_KEY. Embeddings are NOT handled here and stay on Gemini.
+ANTHROPIC_API_KEY (or an `ant auth login` sign-in). Embeddings are NOT handled here and stay on Gemini.
 
 # Dictionary with suggested models:
 SUGGESTED_MODELS = {
@@ -23,9 +23,9 @@ SUGGESTED_MODELS = {
         "gpt-5.5",  # untested; DEFAULT_MODELS value
     ],
     "anthropic": [
-        "claude-haiku-5-5",  # untested; cheap and fast
-        "claude-sonnet-5-5",  # untested; DEFAULT_MODELS value, good judge
-        "claude-opus-5-5",  # untested; strongest, most expensive
+        "claude-haiku-5-5",  # untested; cheapest and fastest
+        "claude-sonnet-5-5",  # untested; cheaper than Opus, good judge
+        "claude-opus-5-5",  # untested; DEFAULT_MODELS value
     ],
 }
 """
@@ -38,7 +38,7 @@ T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_PROVIDER = "openai"
 DEFAULT_MODELS = {
-    "anthropic": "claude-sonnet-5-5",
+    "anthropic": "claude-opus-5-5",
     "gemini": "gemini-4-hydrogen",
     "openai": "gpt-5.5",
 }
@@ -53,6 +53,11 @@ EMBED_DIM = 768  # via Matryoshka truncation
 # "default" means: send no effort setting and use the provider's own default.
 EFFORTS = ("minimal", "low", "medium", "high")
 DEFAULT_EFFORT = {"llm": "low", "sim": "low", "judge": "default", "ctx": "low"}
+
+# Anthropic effort levels are low, medium, high, xhigh and max; "minimal" maps to "low".
+ANTHROPIC_EFFORT = {"minimal": "low"}
+# Models whose safety refusals the API can re-run on a fallback model (server-side fallbacks).
+ANTHROPIC_FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
 
 _clients: dict = {}
 
@@ -144,8 +149,10 @@ def generate_structured_usage(
     """Send prompt, return (validated schema instance, input tokens, output tokens).
 
     effort sets the reasoning effort (see EFFORTS); None reads {ROLE}_EFFORT from the
-    environment. Gemini maps it to thinking_level and OpenAI reasoning models to
-    reasoning.effort. Anthropic and gpt-4* ignore it. Output tokens include reasoning tokens.
+    environment. Gemini maps it to thinking_level, OpenAI reasoning models to
+    reasoning.effort and Anthropic to output_config.effort. gpt-4* ignores it.
+    temperature applies to Gemini and gpt-4* only: current Claude and gpt-5 models reject it.
+    Output tokens include reasoning tokens.
     """
     provider, model = resolve(role, provider, model)
     effort = resolve_effort(role, effort)
@@ -183,27 +190,22 @@ def generate_structured_usage(
         u = res.usage
         return res.output_parsed, (u.input_tokens if u else None), (u.output_tokens if u else None)
 
-    # anthropic: force a single tool call whose input schema is the Pydantic schema
-    res = client.messages.create(
+    # anthropic: structured outputs from the Pydantic schema (output_config.format).
+    # Current Claude models reject temperature and forced tool calls, so neither is sent.
+    kwargs = {}
+    if effort:
+        kwargs["output_config"] = {"effort": ANTHROPIC_EFFORT.get(effort, effort)}
+    if model in ANTHROPIC_FALLBACK_MODELS:
+        # On a safety refusal, the API re-runs the request on a fallback model it picks.
+        kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    res = client.beta.messages.parse(
         model=model,
-        max_tokens=2048,
-        temperature=temperature,
+        max_tokens=16000,
         messages=[{"role": "user", "content": prompt}],
-        tools=[
-            {
-                "name": "respond",
-                "description": "Return the final structured response.",
-                "input_schema": schema.model_json_schema(),
-            }
-        ],
-        tool_choice={"type": "tool", "name": "respond"},
+        output_format=schema,
+        **kwargs,
     )
-    for block in res.content:
-        if block.type == "tool_use":
-            u = res.usage
-            return (
-                schema.model_validate(block.input),
-                (u.input_tokens if u else None),
-                (u.output_tokens if u else None),
-            )
-    raise RuntimeError(f"Anthropic returned no tool_use block (model={model}).")
+    if res.stop_reason in ("refusal", "max_tokens") or res.parsed_output is None:
+        raise RuntimeError(f"Anthropic returned no parsed output (model={model}, stop_reason={res.stop_reason}).")
+    u = res.usage
+    return res.parsed_output, (u.input_tokens if u else None), (u.output_tokens if u else None)
