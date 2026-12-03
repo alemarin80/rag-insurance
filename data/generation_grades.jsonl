@@ -79,3 +79,8 @@
 {"question_id": "t03", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
 {"question_id": "t04", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
 {"question_id": "t05", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q046", "run_id": "20261203T113031861510Z-generation", "grade": "wrong", "note": "reviewed: describes 5.3 of the home policies; the user doesn't get the answer sentence, 5.3 of the car policies", "time": "2026-12-03T13:29:14+00:00"}
+{"question_id": "q029", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "reviewed: quotes the saksanlegg definition; the judge misread a real quote", "time": "2026-12-03T13:29:14+00:00"}
+{"question_id": "q083", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "reviewed: 'Ja' fits the neighbour case, and the exclusion for things looked after for rent is stated", "time": "2026-12-03T13:29:14+00:00"}
+{"question_id": "q066", "run_id": "20261203T113031861510Z-generation", "grade": "partly", "note": "reviewed: 'Nei' contradicts its own explanation; the exception applies", "time": "2026-12-03T13:29:14+00:00"}
+{"question_id": "q092", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "reviewed: bases 'Nei' on the liability rule (boats up to 14 ft, motor up to 10 HK), unlike the ask() answers", "time": "2026-12-03T13:29:14+00:00"}

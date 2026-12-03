@@ -26,7 +26,7 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Answers (steps 6 and 8 to 11):** in the latest run (step 11), 17 of 20 answers were graded correct by hand, 2 partly correct and 1 wrong, and all 5 trap questions were refused. The wrong answer comes from search missing the right chunk. Steps 8 and 11 fixed citation file names and the answer language. An LLM judge (`gpt-5-nano`) agrees with the human grades on about 15 of 20 answers. A majority of 3 judge votes repeats more often but agrees no more with the human grades (step 9), and most disagreements are systematic. See [Answer evaluation](#answer-evaluation-step-6).
 - **Guardrails (step 13):** personal data is masked and prompt injections are blocked before search; answers with unverified citations are flagged. On 40 hand-written items, the free rules blocked 7 of 10 injections and masked 8 of 8 personal-data questions. An optional `gpt-5-nano` classifier blocked the other 3 injections and 7 of 7 off-topic questions, for about 1.4 seconds per question. No normal question was blocked. See [Guardrails](#guardrails-step-13).
 - **Ragas (step 14):** the standard RAG evaluation tool scored the 20 saved answers 3 times for $0.062. Its context metrics agree with the free checks in code on the one answer where search missed, but score 2 easy answers wrong. Its faithfulness score varies between runs on 12 of 20 answers and marks every bare "Ja." or "Nei." as unsupported. It adds no information that the code checks and the human grades don't already give. See [Ragas](#ragas-step-14).
-- **Agent (step 15):** a tool-calling loop in which the model decides what to search and when to answer. On the 20 answer questions it got 17 correct, 3 partly and 0 wrong by hand, against 17, 2 and 1 for `ask()`; the judge grades it lower (12 correct against 18). It costs 1.5 times as much and takes more than twice as long. It searched once on 19 of 20 questions, so these questions can't show what it adds. See [Agent](#agent-step-15).
+- **Agent (step 15):** a tool-calling loop in which the model decides what to search and when to answer. On the 20 answer questions it got 18 correct, 1 partly and 1 wrong by hand, against 17, 2 and 1 for `ask()`; the judge grades it lower (12 correct against 18). It costs 1.5 times as much and takes more than twice as long. It searched once on 19 of 20 questions, so these questions can't show what it adds. See [Agent](#agent-step-15).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
@@ -522,7 +522,7 @@ Run `20261203T113031861510Z-generation`, against the step 11 `ask()` run:
 
 | Measure | `ask()` (step 11) | Agent |
 | :--- | ---: | ---: |
-| Human grades: correct, partly, wrong | 17, 2, 1 | 17, 3, 0 |
+| Human grades: correct, partly, wrong | 17, 2, 1 | 18, 1, 1 |
 | Refusal | 18 / 20 | 20 / 20 |
 | Context recall | 14 / 15 | 14 / 15 |
 | Right policy | 14 / 15 | 14 / 15 |
@@ -537,21 +537,22 @@ Run `20261203T113031861510Z-generation`, against the step 11 `ask()` run:
 | Latency, median and p95 | 6.3 s, 14.7 s | 14.0 s, 37.5 s |
 
 - **Tool use:** the agent searched once on 19 of 20 questions. Only `t05` searched again, with the single word `tatovering`. It filtered by policy once (`q017`, `kasko`), never called `read_page` and never reached the round limit. Every query was a rewrite of the question into keywords, so each one needed a new Gemini embedding (free tier).
-- **Grades:** 5 answers changed their facts, and the human grades of those 5 were given quickly. 15 grades were carried from step 11.
-  - `q046` went from `wrong` to `partly`. "Punkt 5.3" exists in four policies, and the question names none. `ask()` found no 5.3 and refused. The agent found 5.3 of the home policies and described it with correct citations, but the answer sentence is 5.3 of the car policies. Search still misses that chunk.
+- **Grades:** 5 answers changed their facts. Their human grades were given quickly, then reviewed once against the judge's reasons. 15 grades were carried from step 11.
+  - `q046` stays `wrong`. "Punkt 5.3" exists in four policies, and the question names none. `ask()` found no 5.3 and refused. The agent found 5.3 of the home policies and described it with correct citations, but the answer sentence is 5.3 of the car policies. Search still misses that chunk.
   - `q029` went from `partly` to `correct`: it now quotes what *saksanlegg* means.
   - `q066` went from `correct` to `partly`: the facts are right, but it starts with "Nei." although the exception applies.
-  - `q083` and `q092` kept their grades, `correct` and `partly`.
+  - `q083` stays `correct`: it says the neighbour case is covered and quotes the exclusion for things looked after for rent.
+  - `q092` went from `partly` to `correct`. It bases its "Nei" on the liability rule (boats up to 14 feet with a motor up to 10 HK). The `ask()` answers rely only on the legal-aid exclusion and read as if the boat itself weren't insured.
 - **Checks:** every quote and page is real (15 of 15), against 12 and 14 for `ask()`. The two answers that `ask()` failed on refusal now pass: `q046` refused, and `q088` marked the question as not covered. The agent saw almost the same number of chunks, so more context doesn't explain this.
-- **Judge v2** (`gpt-5-nano`, $0.012) agreed with the human grades on 10 of 20, against 14.8 of 20 for a single vote on the step 6 `ask()` answers (step 9). It graded 4 of the 5 trap refusals `partly` or `wrong`. The agent's refusals say what it didn't find and then list related passages, and the judge reads that as no refusal. It also disagreed on all 5 answers graded in this step, stricter on 3 and more lenient on 2. The agent's answers are about twice as long, which gives the judge more to disagree with.
+- **Judge v2** (`gpt-5-nano`, $0.012) agreed with the human grades on 12 of 20, against 14.8 of 20 for a single vote on the step 6 `ask()` answers (step 9). It graded 4 of the 5 trap refusals `partly` or `wrong`. The agent's refusals say what it didn't find and then list related passages, and the judge reads that as no refusal. Of the 5 answers graded in this step, it disagreed on 3: it misread a real quote in `q029`, graded `q083` wrong for its opening "Ja" though the answer states the exclusion, and missed in `q066` that "Nei" contradicts the explanation. The agent's answers are about twice as long, which gives the judge more to disagree with.
 - **By the judge's grades** the agent does worse: 12 correct, 5 partly and 3 wrong, against 18, 1 and 1 for the step 8 `ask()` answers (the step 11 run wasn't judged; 17 of its 20 answers have the same facts as step 8). The 6 differences are 4 trap refusals, `q083` (`wrong`: it starts with "Ja" though the case in the question is excluded) and `q029` (`partly`). Without the traps, 11, 2 and 2 against 13, 1 and 1.
 
-So, by the human grades, the agent answers about as well as `ask()` on these 20 questions: 17 correct each, and the one wrong answer became `partly` because the question names no policy, not because search improved. By the judge it does worse, mostly because of how it words refusals. It costs 1.5 times as much and takes more than twice as long. It behaves like `ask()` with a rewritten query, because no question needs a second search. Questions that need passages from two policies would show what the agent adds (see the [plan](docs/plan.md), "Two-policy questions").
+So, by the human grades, the agent answers about as well as `ask()` on these 20 questions: 18 correct against 17, a difference of one answer, which is noise. `q046` is wrong in both, because search misses the chunk. By the judge it does worse, mostly because of how it words refusals. It costs 1.5 times as much and takes more than twice as long. It behaves like `ask()` with a rewritten query, because no question needs a second search. Questions that need passages from two policies would show what the agent adds (see the [plan](docs/plan.md), "Two-policy questions").
 
 ### Known flaws
 
 - One run of 20 answers; `gpt-5-mini` doesn't call the same tools twice. A difference of one or two answers is noise.
-- The 5 new human grades were quick. The judge disagrees with all 5, so they are the least certain grades in this comparison.
+- One person graded. The 5 new grades were given quickly and reviewed once against the judge's reasons.
 - Judge v3 has a looser rule for refusals (step 10) and might grade the agent's refusals as the human did. It wasn't run.
 - The instructions ask the agent to search again when the passages don't answer. It almost never did, and other instructions weren't tried.
 
