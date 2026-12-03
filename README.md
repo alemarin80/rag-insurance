@@ -25,18 +25,20 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Chunk contexts (step 7):** an LLM-written sentence in front of each chunk, saying where it sits in the policy, changed nDCG@5 by -0.032 to -0.001: no measurable difference. It helped a question that names a point and hurt questions about the legal-aid terms that all five PDFs share. See [Chunk contexts](#chunk-contexts-step-7).
 - **Answers (steps 6 and 8 to 11):** in the latest run (step 11), 17 of 20 answers were graded correct by hand, 2 partly correct and 1 wrong, and all 5 trap questions were refused. The wrong answer comes from search missing the right chunk. Steps 8 and 11 fixed citation file names and the answer language. An LLM judge (`gpt-5-nano`) agrees with the human grades on about 15 of 20 answers. A majority of 3 judge votes repeats more often but agrees no more with the human grades (step 9), and most disagreements are systematic. See [Answer evaluation](#answer-evaluation-step-6).
 - **Guardrails (step 13):** personal data is masked and prompt injections are blocked before search; answers with unverified citations are flagged. On 40 hand-written items, the free rules blocked 7 of 10 injections and masked 8 of 8 personal-data questions. An optional `gpt-5-nano` classifier blocked the other 3 injections and 7 of 7 off-topic questions, for about 1.4 seconds per question. No normal question was blocked. See [Guardrails](#guardrails-step-13).
+- **Ragas (step 14):** the standard RAG evaluation tool scored the 20 saved answers 3 times for $0.062. Its context metrics agree with the free checks in code on the one answer where search missed, but score 2 easy answers wrong. Its faithfulness score varies between runs on 12 of 20 answers and marks every bare "Ja." or "Nei." as unsupported. It adds no information that the code checks and the human grades don't already give. See [Ragas](#ragas-step-14).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
 
 ## Architecture
 
-The pipeline has seven parts:
+The pipeline has eight parts:
 
 - **Storage and retrieval** (`src/ingestion/`, `src/retrieval/`): PostgreSQL 16 with `pgvector` stores 768-dimension `gemini-embedding-2-preview` embeddings in an HNSW (Hierarchical Navigable Small World) index. A GIN (Generalized Inverted Index) over `to_tsvector('norwegian', ...)` provides PostgreSQL keyword search. `hybrid` merges the vector and keyword result lists with Reciprocal Rank Fusion (RRF). BM25 (`src/retrieval/bm25.py`) is a separate word search in memory. `hybrid_bm25` merges it with the vector side, and is the API default.
 - **Grounded generation** (`src/generation/rag.py`): `ask()` retrieves the top chunks, then the configured LLM returns a Pydantic-validated answer with `[doc_name, page_number, quote]` citations. It refuses when the retrieved excerpts don't answer the question.
 - **Retrieval evaluation** (`src/evals/retrieval_eval.py`): Scores each search method on the committed questions in `data/retrieval_eval.jsonl`, with no LLM call. Every run is logged to `results/retrieval_runs.jsonl`, and its per-question rankings to `results/runs/`. See [Retrieval improvement](#retrieval-improvement).
 - **Answer evaluation** (`src/evals/generation_eval.py`): Answers 20 committed questions (`data/generation_eval.jsonl`), checks each answer's citations in code, and compares an LLM judge with human grades (`data/generation_grades.jsonl`). See [Answer evaluation](#answer-evaluation-step-6).
+- **Ragas evaluation** (`src/evals/ragas_eval.py`): Scores the saved answers with three Ragas metrics and compares them with the human grades and the checks in code. See [Ragas](#ragas-step-14).
 - **Old end-to-end evaluation** (`src/evals/run_eval.py`): A question simulator generates a fixed Norwegian question set in `data/eval_set.json`. The set covers exact clause lookups, informal customer scenarios, exclusion edge cases, and unanswerable trap questions. An LLM judge scores faithfulness and relevance, and every run is logged to the `eval_logs` table. A second script, `src/evals/simulate_users.py` (`python -m src.evals.simulate_users`), plays three simulated policyholders in two-turn conversations through `ask()` and logs their ratings to `user_feedback`.
 - **Guardrails** (`src/guardrails.py`): Masks personal data and blocks prompt injections and off-topic questions before search, and flags answers whose citations or language fail. See [Guardrails](#guardrails-step-13).
 - **API and feedback** (`src/api/app.py`): A FastAPI service with `/health`, `/ask`, and `/feedback`. `/feedback` stores thumbs-up or thumbs-down ratings in the `user_feedback` table. The `source` column marks each row as `real` (from the API) or `simulated` (from `simulate_users`).
@@ -471,6 +473,35 @@ The output checks ran on the 20 saved answers of the step 11 run, with no API ca
 - Masking only catches formatted numbers. A national ID number written with spaces, or a phone number in words, passes.
 - The output checks flag but don't fix. A client that ignores `guard` shows an unverified answer.
 - The run doesn't answer the masked questions, so it doesn't show whether masking changes an answer.
+
+## Ragas (step 14)
+
+Ragas is the standard tool for scoring RAG answers. Step 14 runs it on the 20 saved answers of the step 11 run and checks its scores against the measures this repository already has ([spec](docs/specs/step14-ragas.md)). For example, the answer to `q088` gives 50,000 kroner for the standard home policy and 100,000 kroner for the top one. Both amounts are in the retrieved chunks, and the human grade is `correct`. Ragas scored its faithfulness 0.33, the mean of 3 runs, and in the first run it called both amounts unsupported.
+
+`python -m src.evals.ragas_eval run --repeats 3` scores three Ragas 0.4.4 metrics, with `gpt-5-nano` as the grader and Ragas's own prompts. It makes no new answers. Install Ragas first with `pip install -r requirements-ragas.txt`; CI doesn't. Run `20261203T093451189572Z-ragas` scored every answer 3 times:
+
+| Metric | What it scores | Items | Mean | Against the existing measure | Changed between runs |
+| :--- | :--- | ---: | ---: | :--- | :--- |
+| `faithfulness` | Share of the answer's statements that the chunks support | 15 answers, 5 traps | 0.65 answers, 0.33 traps | Human grade `correct` 0.71, `partly` 0.45, `wrong` 0.33 | 12 of 20 items, by up to 1.0 |
+| `context_precision` | Whether the chunks that lead to the answer sentence rank first | 15 | 0.82 | Answer sentence in the first chunk (14 items) 0.85; in no chunk (`q046`) 0.42 | 9 of 15, by up to 1.0 |
+| `context_recall` | Share of the answer sentence that the chunks cover | 15 | 0.76 | Answer sentence in a chunk (14 items) 0.81; in no chunk (`q046`) 0.0 | 7 of 15, by up to 1.0 |
+
+- **`context_recall`** finds the one answer where search missed the answer sentence (`q046`, 0.0). It also scores 0.44 (`q032`) and 0.5 (`q057`) for answers whose answer sentence is in a chunk word for word. The free check in code gets all 15 right.
+- **`context_precision`** gives `q046` 0.42, and 1.0 in one of the 3 runs, though no chunk holds its answer sentence.
+- **`faithfulness`** is lower for worse human grades on average, but single answers overlap: correct answers range from 0.11 to 1.0. A cutoff at 0.5 flags the wrong answer (`q046`), one partly correct answer (`q092`) and 3 correct ones (`q083`, `q088`, `q066`), and it misses the other partly correct answer (`q029`, 0.91). It matches the human grade, correct or not, on 11 of 15 answers.
+- **Why correct answers score low:** 7 of the 15 answers start with "Ja." or "Nei.". 9 times, in 5 answers, Ragas made the bare yes or no a statement of its own, and it called all 9 unsupported. In other statements the grader misread the chunks: the two amounts in `q088`, and in `q083` a verdict of unsupported whose reason says the same as the statement. Both statements are in Norwegian, so the English prompts are not the cause.
+- **Traps:** a refusal says that the excerpts lack something, which no excerpt can support. Faithfulness on the 5 refusals ranges from 0.0 to 0.92, so it means nothing for refusals.
+- **Errors:** 1 of 150 scores failed. Faithfulness on `q029` in run 2 hit the limit of 8,192 output tokens.
+- **Cost and time:** 390 calls, 700,121 tokens in and 67,860 out, $0.062 for 3 runs, about $0.021 per run. Per answer, the median is 5.0 seconds for faithfulness, 11.3 for context precision and 2.5 for context recall. For comparison, judge v2 (step 6) graded 20 answers for about $0.012.
+
+So, on these answers, Ragas adds no information that the free checks in code and the human grades don't already give. Its context metrics agree with the code checks on the clear case and make errors on the easy ones. Its faithfulness score varies from run to run and penalizes answers that start with "Ja." or "Nei.". The statements and verdicts saved for each answer (`results/ragas_runs/`) are the useful part: they show where an answer goes beyond the chunks.
+
+### Known flaws
+
+- 15 answers, of which only 3 aren't graded correct. The comparison with the human grades rests on those 3.
+- The 0.5 cutoff was chosen after seeing the scores.
+- One grader at minimal reasoning effort. A stronger grader, or Norwegian prompts, might misread less; neither was tested.
+- Ragas ran as shipped. Dropping bare "Ja." and "Nei." statements would lift some scores, but that is a change to the tool, not a test of it.
 
 ## Old end-to-end evaluation
 

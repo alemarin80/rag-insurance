@@ -1,6 +1,6 @@
 # Step 14: Ragas
 
-Status: approved 2026-12-03, with 3 repeats.
+Status: approved 2026-12-03, with 3 repeats. Done 2026-12-03: run `20261203T093451189572Z-ragas`. See the README section "Ragas (step 14)".
 
 ## Goal
 
