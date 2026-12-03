@@ -545,21 +545,13 @@ To run the pipeline:
    pip install -r requirements.txt
    ```
 
-1. Create a `.env` file in the repository root:
+1. Copy the example settings to `.env` in the repository root:
 
    ```bash
-   DATABASE_URL=postgresql://rag:rag@localhost:5432/insurance_rag
-   GEMINI_API_KEY=GEMINI_KEY
-   OPENAI_API_KEY=OPENAI_KEY
-   LLM_PROVIDER=openai
-   LLM_MODEL=gpt-5-mini
-   JUDGE_PROVIDER=openai
-   JUDGE_MODEL=gpt-5-nano
-   SIM_PROVIDER=openai
-   SIM_MODEL=gpt-5-nano
+   cp .env.example .env
    ```
 
-   Replace `GEMINI_KEY` and `OPENAI_KEY` with your API keys. Add `ANTHROPIC_API_KEY` if you use Anthropic. To use other providers or models, see [Choose providers and models](#choose-providers-and-models).
+   In `.env`, replace `GEMINI_KEY` and `OPENAI_KEY` with your API keys. `.env.example` sets the models of every logged run (`gpt-5-mini` answers, `gpt-5-nano` judges and simulates) and lists every other setting with its default as a comment. Add `ANTHROPIC_API_KEY` if you use Anthropic. To use other providers or models, see [Choose providers and models](#choose-providers-and-models).
 
 1. Copy your PDF files into `data/policies/`, then ingest them:
 
