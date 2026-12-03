@@ -33,6 +33,20 @@ Part 1 measured search and answers. Part 2 adds what a service needs around them
 | 17 | Infrastructure as code: Terraform for the API and Postgres, validated and planned locally, no deploy | $0 |
 | 18 | Write-up: a short article on what was measured and what didn't help | $0 |
 
+## Ideas, not yet ordered
+
+Collected 2026-12-03. Each becomes a step with a spec when it is picked.
+
+| Idea | What | Cost |
+| :--- | :--- | :--- |
+| Agent | A tool-calling agent over the RAG: search the policies, read a page, compare two policies, refuse. Scored on the 20 answer questions against plain `ask()` | About $0.05 |
+| Mobile chat | A small web chat page (installable on a phone) over `/ask/stream`: answer as it arrives, citations, guard record | $0 |
+| Deploy | The API and the agent in a container on a cloud service, with Postgres and pgvector, an API key and a rate limit, reachable from a phone | Free tier, or a few dollars a month |
+| LoRA classifier | Replace the `gpt-5-nano` guardrail classifier with a small Norwegian model fine-tuned with LoRA on synthetic data; compare on the 40 guardrail items | $0 (local CPU), a few cents of synthetic data |
+| Azure | An `azure` provider in `src/llm.py` (Azure OpenAI), tested with fakes; Terraform for Azure | $0 without an account |
+| Tracing | OpenTelemetry spans for guard, search and generation, viewable in Phoenix locally | $0 |
+| Multimodal | A vision model reads the PDF tables, compared with the step 2a text | About $0.10 |
+
 ## Rules
 
 - Each step gets a spec, approval, code, a run and a result in the README with its flaws.
