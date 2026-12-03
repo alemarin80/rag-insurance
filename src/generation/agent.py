@@ -129,13 +129,13 @@ def ask_agent(question: str, query_vector: list[float] | None = None) -> AskResu
             question, query_vector = guard["input"]["question"], None  # the saved vector is of the unmasked text
 
     provider, model = resolve("llm")
-    if provider != "openai":
-        raise SystemExit(f"The agent uses OpenAI function calling; LLM_PROVIDER is {provider}.")
+    if provider not in ("openai", "azure"):
+        raise SystemExit(f"The agent uses OpenAI function calling (openai or azure); LLM_PROVIDER is {provider}.")
     effort = resolve_effort("llm")
     policies = policy_names()
     answer_model = build_answer_model(policies)
     instructions = INSTRUCTIONS.format(policies="\n".join(f"- {p}" for p in policies))
-    client = _client("openai")
+    client = _client(provider)
 
     items: list = [{"role": "user", "content": question}]
     seen: dict[int, RetrievedChunk] = {}

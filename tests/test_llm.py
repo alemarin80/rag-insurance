@@ -175,3 +175,45 @@ def test_anthropic_refusal_raises(monkeypatch):
     monkeypatch.setitem(llm._clients, "anthropic", fake_anthropic({}, stop_reason="refusal"))
     with pytest.raises(RuntimeError, match="refusal"):
         llm.generate_structured("hi", Answer, provider="anthropic", effort="low")
+
+
+# --- Azure OpenAI (step 17; fake clients and credentials, no API calls) ---
+
+
+def test_azure_runs_the_responses_branch(monkeypatch):
+    captured = {}
+    monkeypatch.setitem(llm._clients, "azure", fake_openai(captured))
+    monkeypatch.setenv("LLM_PROVIDER", "azure")
+    out, tokens_in, tokens_out = llm.generate_structured_usage("hi", Answer, effort="low")
+    assert out.text == "ok" and (tokens_in, tokens_out) == (11, 7)
+    assert captured["model"] == "gpt-5-mini" and captured["reasoning"] == {"effort": "low"}
+
+
+def test_azure_client_with_key(monkeypatch):
+    monkeypatch.delitem(llm._clients, "azure", raising=False)
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://res.openai.azure.com/")
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "k")
+    client = llm._client("azure")
+    assert str(client.base_url) == "https://res.openai.azure.com/openai/v1/" and client.api_key == "k"
+    llm._clients.pop("azure")
+
+
+def test_azure_client_without_key_uses_a_token(monkeypatch):
+    import azure.identity
+
+    asked = []
+    monkeypatch.setattr(azure.identity, "DefaultAzureCredential", lambda: "cred")
+    monkeypatch.setattr(azure.identity, "get_bearer_token_provider", lambda cred, scope: asked.append((cred, scope)) or (lambda: "tok"))
+    monkeypatch.delitem(llm._clients, "azure", raising=False)
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://res.openai.azure.com")
+    monkeypatch.delenv("AZURE_OPENAI_API_KEY", raising=False)
+    client = llm._client("azure")
+    assert asked == [("cred", llm.AZURE_SCOPE)]
+    assert str(client.base_url) == "https://res.openai.azure.com/openai/v1/"
+    llm._clients.pop("azure")
+
+
+def test_azure_and_openai_same_model_raises(monkeypatch):
+    set_roles(monkeypatch, ("azure", "gpt-5-mini"), ("openai", "gpt-5-mini"), ("openai", "gpt-5-nano"))
+    with pytest.raises(ValueError, match="both use"):
+        check_roles_differ()

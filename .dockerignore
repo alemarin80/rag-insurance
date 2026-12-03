@@ -1,0 +1,13 @@
+# Only requirements.txt and src/ go into the image.
+.git
+.github
+venv
+data
+results
+docs
+tests
+infra
+.env
+.env.*
+**/__pycache__
+**/*.pyc

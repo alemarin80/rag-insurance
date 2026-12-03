@@ -1,8 +1,8 @@
-"""Provider-neutral structured LLM calls (Gemini, OpenAI, Anthropic).
+"""Provider-neutral structured LLM calls (Gemini, OpenAI, Azure OpenAI, Anthropic).
 
 Select the provider and model with env vars (or function arguments):
 
-    LLM_PROVIDER=gemini|openai|anthropic   LLM_MODEL=<model id>      # answer generation
+    LLM_PROVIDER=gemini|openai|azure|anthropic   LLM_MODEL=<model id>   # answer generation
     JUDGE_PROVIDER=...                     JUDGE_MODEL=...           # eval LLM judge
     SIM_PROVIDER=...                       SIM_MODEL=...             # eval question + user simulator
                                                                      # (all fall back to LLM_*)
@@ -11,6 +11,10 @@ Select the provider and model with env vars (or function arguments):
 
 API keys are read by each SDK: GEMINI_API_KEY (or GOOGLE_API_KEY), OPENAI_API_KEY,
 ANTHROPIC_API_KEY (or an `ant auth login` sign-in). Embeddings are NOT handled here and stay on Gemini.
+
+Azure OpenAI (step 17) needs AZURE_OPENAI_ENDPOINT (https://RESOURCE.openai.azure.com) and either
+AZURE_OPENAI_API_KEY or an Azure sign-in: the app's managed identity in the cloud, `az login` on a laptop.
+LLM_MODEL is the deployment name; infra/azure names each deployment after its model.
 
 # Dictionary with suggested models:
 SUGGESTED_MODELS = {
@@ -21,6 +25,9 @@ SUGGESTED_MODELS = {
         "gpt-5-nano",  # tested; cheapest and fastest
         "gpt-5-mini",  # tested; good default for generation
         "gpt-5.5",  # untested; DEFAULT_MODELS value
+    ],
+    "azure": [
+        "gpt-5-mini",  # the deployment in infra/azure
     ],
     "anthropic": [
         "claude-haiku-5-5",  # untested; cheapest and fastest
@@ -39,9 +46,13 @@ T = TypeVar("T", bound=BaseModel)
 DEFAULT_PROVIDER = "openai"
 DEFAULT_MODELS = {
     "anthropic": "claude-opus-5-5",
+    "azure": "gpt-5-mini",
     "gemini": "gemini-4-hydrogen",
     "openai": "gpt-5.5",
 }
+
+# Token scope for Azure OpenAI with an Entra ID sign-in (no API key).
+AZURE_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 # Embeddings: one source of truth, used by ingest.py and search.py (Gemini only).
 # Changing the model or EMBED_DIM requires re-ingesting all chunks, and recreating
@@ -83,6 +94,12 @@ def resolve(role: str = "llm", provider: str | None = None, model: str | None = 
 ROLES = ("llm", "judge", "sim")  # generator, LLM judge, question/user simulator
 
 
+def _model_family(choice: tuple[str, str]) -> tuple[str, str]:
+    """Azure OpenAI serves the OpenAI models, so azure/gpt-5-mini is the same model as openai/gpt-5-mini."""
+    provider, model = choice
+    return ("openai" if provider == "azure" else provider), model
+
+
 def check_roles_differ() -> None:
     """Raise if any two roles (generator, judge, simulator) use the same provider and model.
 
@@ -95,7 +112,7 @@ def check_roles_differ() -> None:
     chosen = {role: resolve(role) for role in ROLES}
     for i, a in enumerate(ROLES):
         for b in ROLES[i + 1:]:
-            if chosen[a] == chosen[b]:
+            if _model_family(chosen[a]) == _model_family(chosen[b]):
                 raise ValueError(
                     f"Roles '{a}' and '{b}' both use {chosen[a][0]}/{chosen[a][1]}. Set "
                     f"{b.upper()}_PROVIDER and/or {b.upper()}_MODEL to a different model, "
@@ -114,6 +131,17 @@ def _client(provider: str):
             from openai import OpenAI
 
             _clients[provider] = OpenAI()
+        elif provider == "azure":
+            # The Azure v1 endpoint takes the plain OpenAI client, so the Responses API calls are the same.
+            from openai import OpenAI
+
+            key = os.getenv("AZURE_OPENAI_API_KEY")
+            if not key:
+                from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+
+                key = get_bearer_token_provider(DefaultAzureCredential(), AZURE_SCOPE)
+            endpoint = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
+            _clients[provider] = OpenAI(base_url=f"{endpoint}/openai/v1/", api_key=key)
         else:
             from anthropic import Anthropic
 
@@ -175,7 +203,7 @@ def generate_structured_usage(
         out = ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else None
         return schema.model_validate_json(res.text), (u.prompt_token_count if u else None), out
 
-    if provider == "openai":
+    if provider in ("openai", "azure"):
         kwargs = {}
         if model.startswith("gpt-4"):
             kwargs["temperature"] = temperature
@@ -186,7 +214,7 @@ def generate_structured_usage(
             model=model, input=prompt, text_format=schema, **kwargs
         )
         if res.output_parsed is None:
-            raise RuntimeError(f"OpenAI returned no parsed output (model={model}).")
+            raise RuntimeError(f"{provider} returned no parsed output (model={model}).")
         u = res.usage
         return res.output_parsed, (u.input_tokens if u else None), (u.output_tokens if u else None)
 
