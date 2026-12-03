@@ -341,7 +341,13 @@ def summarize_checks(rows: list[dict]) -> dict[str, dict]:
     return out
 
 
-def run(allow_dirty: bool = False) -> dict:
+AGENT_MAX_COST = 0.30  # step 15: an agent run stops, unlogged, once its generator cost passes this
+
+
+def run(allow_dirty: bool = False, pipeline: str = "ask") -> dict:
+    """Answer the questions with ask() or, with pipeline="agent", the step 15 agent; log the run."""
+    if pipeline == "agent":
+        from src.generation.agent import INSTRUCTIONS, MAX_ROUNDS, ask_agent
     questions = load_questions()
     vectors = require_vectors(questions)  # before any generator call
     check_judge_differs()
@@ -356,7 +362,10 @@ def run(allow_dirty: bool = False) -> dict:
     results = []
     t_start = time.perf_counter()
     for i, q in enumerate(questions, start=1):
-        r = ask_detailed(q["question"], mode=MODE, top_k=TOP_K, query_vector=vectors[q["question"]])
+        if pipeline == "agent":
+            r = ask_agent(q["question"], query_vector=vectors[q["question"]])
+        else:
+            r = ask_detailed(q["question"], mode=MODE, top_k=TOP_K, query_vector=vectors[q["question"]])
         chunks = [
             {"id": c.id, "doc_name": c.doc_name, "page_number": c.page_number, "content": c.content, "sources": c.sources}
             for c in r.chunks
@@ -377,8 +386,12 @@ def run(allow_dirty: bool = False) -> dict:
             "answer_policies": policies,
             "other_policies": other_policy_citations(citations, policies) if q["answer"] else [],
             "checks": run_checks(q, r.answer.is_covered_in_context, citations, chunks, policies, r.answer.answer),
+            **({"steps": r.steps} if pipeline == "agent" else {}),
         })
-        print(f"{i}/{len(questions)} {q['id']} {q['type']}")
+        print(f"{i}/{len(questions)} {q['id']} {q['type']}" + (f" tool calls {sum(x['tool'] != 'answer' for x in r.steps)}" if pipeline == "agent" else ""))
+        spent = cost_usd(*gen, sum(x["tokens_in"] or 0 for x in results), sum(x["tokens_out"] or 0 for x in results))
+        if pipeline == "agent" and spent is not None and spent > AGENT_MAX_COST:
+            raise SystemExit(f"Stopped after {q['id']}: generator cost ${spent:.3f} passed ${AGENT_MAX_COST}. Nothing logged.")
     wall_s = round(time.perf_counter() - t_start, 1)
 
     chunks_hash = sha256(json.dumps(chunks_all, ensure_ascii=False).encode())
@@ -394,12 +407,12 @@ def run(allow_dirty: bool = False) -> dict:
         "checks_version": CHECKS_VERSION,
         "commit": commit,
         "dirty": bool(changed),
-        "method": MODE,
+        "method": "agent" if pipeline == "agent" else MODE,
         "top_k": TOP_K,
         "context": context_in_use(),
         "generator": {"provider": gen[0], "model": gen[1], "effort": resolve_effort("llm") or "default"},
         "judge": {"provider": resolve("judge")[0], "model": resolve("judge")[1], "effort": resolve_effort("judge") or "default"},
-        "prompt_sha256": prompt_hash(),
+        "prompt_sha256": sha256((INSTRUCTIONS + HEADER).encode()) if pipeline == "agent" else prompt_hash(),
         "questions_sha256": sha256(QUESTIONS_PATH.read_bytes()),
         "questions": len(results),
         "chunks_sha256": chunks_hash,
@@ -411,10 +424,31 @@ def run(allow_dirty: bool = False) -> dict:
         "latency_ms": rev.time_stats([r["latency_ms"] for r in results]),
         "wall_s": wall_s,
     }
+    if pipeline == "agent":
+        record["agent"] = agent_stats(results, MAX_ROUNDS)
     write_jsonl(RUNS_DIR / f"{run_id}.jsonl", results)
     append_jsonl(RUNS_LOG, record)
     print_summary(record)
     return record
+
+
+def agent_stats(rows: list[dict], max_rounds: int) -> dict:
+    """Tool calls, rounds and chunks seen per answer, for an agent run."""
+    calls = [sum(s["tool"] != "answer" for s in r.get("steps", [])) for r in rows]
+    rounds = [max((s["round"] for s in r.get("steps", [])), default=0) for r in rows]
+    tools = {}
+    for r in rows:
+        for s in r.get("steps", []):
+            tools[s["tool"]] = tools.get(s["tool"], 0) + 1
+    return {
+        "max_rounds": max_rounds,
+        "tool_calls_mean": round(sum(calls) / len(calls), 2) if calls else None,
+        "tool_calls_max": max(calls, default=0),
+        "rounds_max": max(rounds, default=0),
+        "hit_round_limit": sum(n == max_rounds for n in rounds),
+        "chunks_seen_mean": round(sum(len(r["chunks"]) for r in rows) / len(rows), 1) if rows else None,
+        "tools": tools,
+    }
 
 
 def recheck(run_id: str | None = None) -> dict:
@@ -452,6 +486,8 @@ def print_summary(record: dict) -> None:
     cost = record["cost_usd"]
     print(f"tokens {record['tokens_in']} in, {record['tokens_out']} out; cost " + (f"${cost:.4f}" if cost is not None else "n/a")
           + f"; latency median {record['latency_ms']['median']} ms, p95 {record['latency_ms']['p95']} ms")
+    if "agent" in record:
+        print(f"agent: {record['agent']}")
 
 
 def latest_run_id() -> str:
@@ -710,6 +746,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("run", help="answer all questions and run the code checks (paid generator calls)")
     p.add_argument("--dry-run", action="store_true", help="show the number of calls and a token estimate, call nothing")
     p.add_argument("--allow-dirty", action="store_true")
+    p.add_argument("--pipeline", choices=("ask", "agent"), default="ask", help="agent: the step 15 tool loop (stops past $0.30)")
     for name, text in (("grade", "grade the answers by hand"), ("judge", "grade the answers with the judge LLM (paid)"), ("report", "summarise a run")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--run", metavar="RUN_ID", help="default: the latest run")
@@ -725,7 +762,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "embed":
         embed_missing()
     elif args.command == "run":
-        dry_run() if args.dry_run else run(args.allow_dirty)
+        dry_run() if args.dry_run else run(args.allow_dirty, pipeline=args.pipeline)
     elif args.command == "grade":
         grade(args.run)
     elif args.command == "judge":
