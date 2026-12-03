@@ -1,12 +1,12 @@
 # Retrieval steps 1 to 5: details
 
-This report holds the details of each retrieval step in the [retrieval improvement plan](../plan.md): what changed, chunk counts and nDCG@5 before and after. Steps 1 and 4 add a search method; their full tables are in the README, and the sections below summarize them. For the summary of all steps, see [Score history](../../README.md#score-history) in the README. The evaluation itself (step 0) is in its [spec](../specs/step0-retrieval-eval.md).
+This report holds the details of each retrieval step in the [retrieval improvement plan](../plan.md): what changed, chunk counts and nDCG@5 before and after. Steps 1 and 4 add a search method; their full tables are in the README, and the sections below summarize them. For the summary of all steps, see [Score history](../../README.md#score-history) in the README. The evaluation itself (step 0) is in its [spec](../specs/step00-retrieval-eval.md).
 
 All numbers are scorer version 2 on the 53 `dev` questions. A difference is measurable only if its 95% bootstrap interval excludes 0.
 
 ## BM25 word search (step 1)
 
-`bm25` is BM25 word search over the chunk text, using `bm25s` with a Norwegian stemmer, kept in memory ([spec](../specs/step1-bm25.md)). It replaces nothing: it is a new search method, scored on the starting chunks (209).
+`bm25` is BM25 word search over the chunk text, using `bm25s` with a Norwegian stemmer, kept in memory ([spec](../specs/step01-bm25.md)). It replaces nothing: it is a new search method, scored on the starting chunks (209).
 
 | Wording | `vector` | `bm25` | Difference (95% interval) |
 | :--- | ---: | ---: | :--- |
@@ -19,7 +19,7 @@ The copied words in the original questions favor `bm25`. On the reworded wording
 
 Step 2a fixed a bug: it changes what the chunks say, not how search works. It is scored to check that the fix did no harm; the scorer can't see its gain (see below). The README score history therefore shows steps 2a and 2b as one row.
 
-The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. Step 2a writes all 118 tables as `Omfattes: ... Omfattes ikke: ...` ([spec](../specs/step2a-table-extraction.md)). The chunking didn't change: still 209 chunks.
+The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. Step 2a writes all 118 tables as `Omfattes: ... Omfattes ikke: ...` ([spec](../specs/step02a-table-extraction.md)). The chunking didn't change: still 209 chunks.
 
 The following table shows nDCG@5 on 53 `dev` questions, before and after:
 
@@ -34,7 +34,7 @@ None of the 8 differences is measurable: every 95% interval includes 0. Retrieva
 
 ## Sentence chunking (step 2b)
 
-Before this step, 136 of 209 chunks were cut at exactly 1,200 characters, often mid-word, and 21 were page tails under 300 characters. Step 2b joins the pages of each PDF and cuts them at sentence ends ([spec](../specs/step2b-sentence-chunking.md)). The size limit stays 1,200 characters.
+Before this step, 136 of 209 chunks were cut at exactly 1,200 characters, often mid-word, and 21 were page tails under 300 characters. Step 2b joins the pages of each PDF and cuts them at sentence ends ([spec](../specs/step02b-sentence-chunking.md)). The size limit stays 1,200 characters.
 
 | Measure | Before | After |
 | :--- | ---: | ---: |
@@ -61,7 +61,7 @@ None of the 8 differences is measurable: every 95% interval includes 0. The wide
 
 ## Identical chunks stored once (step 3)
 
-Before this step, 183 rows held 166 different texts. The two car policies, the two home contents policies and a car and a home policy shared 16 texts word for word, and 2 more pairs differed only in the list mark (`•` or `·`). Step 3 stores each text once, with every place it comes from in a `sources` column ([spec](../specs/step3-duplicate-chunks.md)). The row keeps `doc_name` and `page_number` of the first source, in the order the PDFs are read. Search results and the `/ask` response list all sources.
+Before this step, 183 rows held 166 different texts. The two car policies, the two home contents policies and a car and a home policy shared 16 texts word for word, and 2 more pairs differed only in the list mark (`•` or `·`). Step 3 stores each text once, with every place it comes from in a `sources` column ([spec](../specs/step03-duplicate-chunks.md)). The row keeps `doc_name` and `page_number` of the first source, in the order the PDFs are read. Search results and the `/ask` response list all sources.
 
 | Measure | Before | After |
 | :--- | ---: | ---: |
@@ -90,7 +90,7 @@ Known flaw: a question about one policy can now be answered from a row whose fir
 
 ## Hybrid with BM25 (step 4)
 
-`hybrid_bm25` merges the `vector` and `bm25` rankings with Reciprocal Rank Fusion, as `hybrid` does with PostgreSQL keyword search ([spec](../specs/step4-hybrid-bm25.md)). Scored on the starting chunks, against `hybrid`:
+`hybrid_bm25` merges the `vector` and `bm25` rankings with Reciprocal Rank Fusion, as `hybrid` does with PostgreSQL keyword search ([spec](../specs/step04-hybrid-bm25.md)). Scored on the starting chunks, against `hybrid`:
 
 | Wording | `hybrid` | `hybrid_bm25` | Better / worse questions | Difference (95% interval) |
 | :--- | ---: | ---: | :--- | :--- |
@@ -101,7 +101,7 @@ It is the first measurable gain, and the `test` questions confirm it on the orig
 
 ## Reranker (step 5)
 
-The `hybrid_bm25` top 20 is reordered by a cross-encoder, with inputs cut at 512 tokens. Two models run, both in float32: `BAAI/bge-reranker-v2-m3` (`hybrid_bm25_rerank`, revision `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`, 2.2 GB on disk) and `Alibaba-NLP/gte-multilingual-reranker-base` (`hybrid_bm25_rerank_gte`, revision `9ba3cad4568fc0c9299265c963d1eb11df23840d`, 600 MB on disk, loaded without `trust_remote_code`) ([spec](../specs/step5-reranker.md)). Ties keep the `hybrid_bm25` order. It runs locally on an 8-core CPU with no GPU, using `sentence-transformers` 6.3.0 and `torch` 2.14.1+cpu from `requirements-rerank.txt`. CI doesn't install that file: the tests use a fake scorer.
+The `hybrid_bm25` top 20 is reordered by a cross-encoder, with inputs cut at 512 tokens. Two models run, both in float32: `BAAI/bge-reranker-v2-m3` (`hybrid_bm25_rerank`, revision `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`, 2.2 GB on disk) and `Alibaba-NLP/gte-multilingual-reranker-base` (`hybrid_bm25_rerank_gte`, revision `9ba3cad4568fc0c9299265c963d1eb11df23840d`, 600 MB on disk, loaded without `trust_remote_code`) ([spec](../specs/step05-reranker.md)). Ties keep the `hybrid_bm25` order. It runs locally on an 8-core CPU with no GPU, using `sentence-transformers` 6.3.0 and `torch` 2.14.1+cpu from `requirements-rerank.txt`. CI doesn't install that file: the tests use a fake scorer.
 
 The following table shows the metrics on 53 `dev` questions on the step 3 chunks, before and after:
 

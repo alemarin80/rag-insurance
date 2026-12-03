@@ -14,7 +14,7 @@ Usage:
 Settings: CTX_PROVIDER (default: LLM_PROVIDER or openai), CTX_MODEL (default
 gpt-5-mini on openai), CTX_EFFORT (default low).
 
-Spec: docs/specs/step7-contextual-retrieval.md
+Spec: docs/specs/step07-contextual-retrieval.md
 """
 
 import argparse

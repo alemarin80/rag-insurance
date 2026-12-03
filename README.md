@@ -26,16 +26,18 @@ This repository doesn't include a web UI, authentication, or the policy PDFs.
 - **Answers (steps 6 and 8 to 11):** in the latest run (step 11), 17 of 20 answers were graded correct by hand, 2 partly correct and 1 wrong, and all 5 trap questions were refused. The wrong answer comes from search missing the right chunk. Steps 8 and 11 fixed citation file names and the answer language. An LLM judge (`gpt-5-nano`) agrees with the human grades on about 15 of 20 answers. A majority of 3 judge votes repeats more often but agrees no more with the human grades (step 9), and most disagreements are systematic. See [Answer evaluation](#answer-evaluation-step-6).
 - **Guardrails (step 13):** personal data is masked and prompt injections are blocked before search; answers with unverified citations are flagged. On 40 hand-written items, the free rules blocked 7 of 10 injections and masked 8 of 8 personal-data questions. An optional `gpt-5-nano` classifier blocked the other 3 injections and 7 of 7 off-topic questions, for about 1.4 seconds per question. No normal question was blocked. See [Guardrails](#guardrails-step-13).
 - **Ragas (step 14):** the standard RAG evaluation tool scored the 20 saved answers 3 times for $0.062. Its context metrics agree with the free checks in code on the one answer where search missed, but score 2 easy answers wrong. Its faithfulness score varies between runs on 12 of 20 answers and marks every bare "Ja." or "Nei." as unsupported. It adds no information that the code checks and the human grades don't already give. See [Ragas](#ragas-step-14).
+- **Agent (step 15):** a tool-calling loop in which the model decides what to search and when to answer. On the 20 answer questions it got 18 correct, 1 partly and 1 wrong by hand, against 17, 2 and 1 for `ask()`; the judge grades it lower (12 correct against 18). It costs 1.5 times as much and takes more than twice as long. It searched once on 19 of 20 questions, so these questions can't show what it adds. See [Agent](#agent-step-15).
 - **Evaluation:** 78 questions (53 `dev`, 25 `test`), each with an answer sentence from the policy text. With 53 questions, only a difference of about 0.07 to 0.1 nDCG@5 is measurable.
 
 For each step, see [Score history](#score-history). For the order of work, see the [plan](docs/plan.md).
 
 ## Architecture
 
-The pipeline has eight parts:
+The pipeline has nine parts:
 
 - **Storage and retrieval** (`src/ingestion/`, `src/retrieval/`): PostgreSQL 16 with `pgvector` stores 768-dimension `gemini-embedding-2-preview` embeddings in an HNSW (Hierarchical Navigable Small World) index. A GIN (Generalized Inverted Index) over `to_tsvector('norwegian', ...)` provides PostgreSQL keyword search. `hybrid` merges the vector and keyword result lists with Reciprocal Rank Fusion (RRF). BM25 (`src/retrieval/bm25.py`) is a separate word search in memory. `hybrid_bm25` merges it with the vector side, and is the API default.
 - **Grounded generation** (`src/generation/rag.py`): `ask()` retrieves the top chunks, then the configured LLM returns a Pydantic-validated answer with `[doc_name, page_number, quote]` citations. It refuses when the retrieved excerpts don't answer the question.
+- **Agent** (`src/generation/agent.py`): `ask_agent()` lets `gpt-5-mini` call `search`, `read_page` and `answer` tools through OpenAI function calling, for at most 6 rounds. Only the answer evaluation uses it (`run --pipeline agent`); `/ask` uses `ask()`. See [Agent](#agent-step-15).
 - **Retrieval evaluation** (`src/evals/retrieval_eval.py`): Scores each search method on the committed questions in `data/retrieval_eval.jsonl`, with no LLM call. Every run is logged to `results/retrieval_runs.jsonl`, and its per-question rankings to `results/runs/`. See [Retrieval improvement](#retrieval-improvement).
 - **Answer evaluation** (`src/evals/generation_eval.py`): Answers 20 committed questions (`data/generation_eval.jsonl`), checks each answer's citations in code, and compares an LLM judge with human grades (`data/generation_grades.jsonl`). See [Answer evaluation](#answer-evaluation-step-6).
 - **Ragas evaluation** (`src/evals/ragas_eval.py`): Scores the saved answers with three Ragas metrics and compares them with the human grades and the checks in code. See [Ragas](#ragas-step-14).
@@ -78,7 +80,7 @@ For example, `q043` asks `Hva er erstatningen for tyveri av sykkel registrert i 
 
 ### How scoring works
 
-Each question stores an answer sentence copied from the policy text. A retrieved chunk is correct if it contains that sentence, whichever document it comes from, so the labels survive re-chunking (scorer version 2, see the [spec](docs/specs/step0-retrieval-eval.md)). For each question, the scorer takes the rank of the first correct chunk in the top 20:
+Each question stores an answer sentence copied from the policy text. A retrieved chunk is correct if it contains that sentence, whichever document it comes from, so the labels survive re-chunking (scorer version 2, see the [spec](docs/specs/step00-retrieval-eval.md)). For each question, the scorer takes the rank of the first correct chunk in the top 20:
 
 - **Hit@k:** 1 if a correct chunk is in the top k (1, 5 or 20), else 0.
 - **MRR@20:** 1 divided by the rank of the first correct chunk, or 0 if none is in the top 20.
@@ -110,7 +112,7 @@ Original wording (questions that often copy the policy text, which favors word s
 | 2a, 2b | Chunk cleanup: tables read column by column, chunks cut at sentence ends | 183 | 0.713 | 0.713 | 0.827 | 0.821 |
 | 3 | Identical chunks stored once | 164 | 0.723 | 0.723 | 0.836 | 0.829 |
 
-Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](docs/specs/step5-reranker.md)). It only reorders the top 20, so Hit@20 can't change:
+Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](docs/specs/step05-reranker.md)). It only reorders the top 20, so Hit@20 can't change:
 
 | Wording | `hybrid_bm25` | Reranker | nDCG@5 | Difference vs `hybrid_bm25` (95% interval) | Verdict |
 | :--- | ---: | :--- | ---: | :--- | :--- |
@@ -132,7 +134,7 @@ What the history shows:
 
 ### Chunk contexts (step 7)
 
-Step 7 ([spec](docs/specs/step7-contextual-retrieval.md)) gave each chunk 1 to 2 Norwegian sentences, written by `gpt-5-mini` from the whole policy, that say which policy, section and point the chunk belongs to. Search embedded and indexed the context plus the chunk text. The stored chunk text, the scorer and the generator didn't change. The result is no measurable difference, so the search tables are back to the chunk text alone. The contexts stay in `data/chunk_contexts.jsonl`, and `python -m src.ingestion.ingest --contexts` uses them again.
+Step 7 ([spec](docs/specs/step07-contextual-retrieval.md)) gave each chunk 1 to 2 Norwegian sentences, written by `gpt-5-mini` from the whole policy, that say which policy, section and point the chunk belongs to. Search embedded and indexed the context plus the chunk text. The stored chunk text, the scorer and the generator didn't change. The result is no measurable difference, so the search tables are back to the chunk text alone. The contexts stay in `data/chunk_contexts.jsonl`, and `python -m src.ingestion.ingest --contexts` uses them again.
 
 The following table shows nDCG@5 on the 53 `dev` questions, against step 3:
 
@@ -220,10 +222,10 @@ The following table shows all metrics on the starting chunks (209 chunks, before
 - On the original wording, `hybrid` scored better on 1 question and worse on none. The difference on nDCG@5 is +0.011 (95% interval 0.000 to +0.032), which is no measurable difference.
 - On the reworded wording, `hybrid` and `vector` score the same on every question. The keyword side matches only `q092`, and that match doesn't change its rank.
 - Rewording made `vector` worse on 8 questions and better on 1. The reworded numbers are the baseline for later steps; the original ones show how much copied words help.
-- `bm25` (step 1, [spec](docs/specs/step1-bm25.md)) is BM25 word search with Norwegian stemming. On the original wording it leads `vector` on every metric: 16 questions better, 9 worse, nDCG@5 +0.104 (95% interval -0.008 to +0.213). The interval includes 0, so this is no measurable difference, and the copied words favor `bm25`.
+- `bm25` (step 1, [spec](docs/specs/step01-bm25.md)) is BM25 word search with Norwegian stemming. On the original wording it leads `vector` on every metric: 16 questions better, 9 worse, nDCG@5 +0.104 (95% interval -0.008 to +0.213). The interval includes 0, so this is no measurable difference, and the copied words favor `bm25`.
 - On the reworded wording, `bm25` and `vector` are level: 16 questions better, 13 worse, nDCG@5 +0.024 (95% interval -0.106 to +0.154). `bm25` finds the answer in the top 20 less often (0.887 against 0.943).
 - `bm25` and `vector` miss different questions. On the reworded wording each misses 11 in the top 5, but only 4 of them are the same (`q046`, `q064`, `q082`, `q088`). This is the case for combining them in step 4.
-- `hybrid_bm25` (step 4, [spec](docs/specs/step4-hybrid-bm25.md)) against `hybrid`, on nDCG@5:
+- `hybrid_bm25` (step 4, [spec](docs/specs/step04-hybrid-bm25.md)) against `hybrid`, on nDCG@5:
   - Original wording: 13 questions better, 2 worse, +0.105 (95% interval +0.036 to +0.178). This is the first measurable gain, but the copied words help the BM25 side.
   - Reworded wording: 14 better (for example `q007`, `q043`, `q090`), 5 worse (`q009`, `q029`, `q035`, `q060`, `q072`), +0.067 (95% interval -0.021 to +0.156). No measurable difference.
   - Against `vector` and `bm25` alone on the reworded wording, it's ahead too (+0.067 and +0.043), but neither difference is measurable.
@@ -231,7 +233,7 @@ The following table shows all metrics on the starting chunks (209 chunks, before
 
 ### What changed since the pilot
 
-The [pilot](docs/reports/step0-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
+The [pilot](docs/reports/step00-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
 
 ### Known flaws
 
@@ -261,7 +263,7 @@ Replace `RUN_ID` with the ID that an earlier run printed. `run` needs committed 
 
 ## Answer evaluation (step 6)
 
-Step 6 ([spec](docs/specs/step6-generation-eval.md)) scores the answers the API would give, not only the search. It sets a baseline: the prompt, the generator and `top_k` are unchanged.
+Step 6 ([spec](docs/specs/step06-generation-eval.md)) scores the answers the API would give, not only the search. It sets a baseline: the prompt, the generator and `top_k` are unchanged.
 
 - **Questions:** 20 in `data/generation_eval.jsonl`. 15 come from `dev`, 5 per type, drawn with seed 42, and each has its answer sentence. 5 are trap questions that no policy answers.
 - **Pipeline:** `ask_detailed()` with `hybrid_bm25` and the top 5 chunks. `gpt-5-mini` answers at `LLM_EFFORT=low`. Queries use the saved embeddings.
@@ -302,7 +304,7 @@ Judge v1 saw only the answer sentence. It agreed with the human grades on 16 of 
 
 A human review of these 4 confirmed 3 grades and changed `q092` from `correct` to `partly`.
 
-Judge v2 also gets the chunk that contains the answer sentence ([spec](docs/specs/step6-generation-eval.md)). It agreed on 17 of 20 (85%):
+Judge v2 also gets the chunk that contains the answer sentence ([spec](docs/specs/step06-generation-eval.md)). It agreed on 17 of 20 (85%):
 
 - Fixed: `q083` and `q029`.
 - Still different: `q088` (judge `partly`: it still calls the second policy's limit unsupported), and `q092` (judge `correct`: it misses that the exclusion is about legal aid).
@@ -316,7 +318,7 @@ The first version of two checks was too strict: right policy passed 4 of 15 and 
 
 ### Citation file names (step 8)
 
-In the step 6 run, `q031` cited the document `fremtind_bil_ansvar.pdf | side 2`: the generator copied the chunk header `[fremtind_bil_ansvar.pdf | side 2]` from the prompt. The answer was right, but it failed 3 checks ([spec](docs/specs/step8-citation-doc-name.md)). Two changes in `src/generation/rag.py`:
+In the step 6 run, `q031` cited the document `fremtind_bil_ansvar.pdf | side 2`: the generator copied the chunk header `[fremtind_bil_ansvar.pdf | side 2]` from the prompt. The answer was right, but it failed 3 checks ([spec](docs/specs/step08-citation-doc-name.md)). Two changes in `src/generation/rag.py`:
 
 - The header labels the file and the page apart: `[Dokument: fremtind_bil_ansvar.pdf, side: 2]`.
 - The answer schema allows only the file names of the 5 retrieved chunks, as an enum in the structured output. The model can't return another name.
@@ -340,7 +342,7 @@ Run `20261130T065604955892Z-generation`, against the step 6 run:
 
 ### Judge majority of 3 (step 9)
 
-`gpt-5-nano` takes no temperature, so the same judge prompt can give a different grade on each call. `judge --votes 3` calls the judge 3 times per answer and keeps the majority. With 3 different votes, the grade is `partly` ([spec](docs/specs/step9-judge-majority.md)). Each line keeps all the votes.
+`gpt-5-nano` takes no temperature, so the same judge prompt can give a different grade on each call. `judge --votes 3` calls the judge 3 times per answer and keeps the majority. With 3 different votes, the grade is `partly` ([spec](docs/specs/step09-judge-majority.md)). Each line keeps all the votes.
 
 Two passes of 3 votes on the step 6 run, which has human grades (judge v2, 120 calls):
 
@@ -420,6 +422,7 @@ Run `20261130T091945686897Z-generation` (checks version 3), against step 8:
 | `python -m src.evals.generation_eval embed` | Embeds questions with no saved embedding (Gemini) |
 | `python -m src.evals.generation_eval run --dry-run` | Shows the number of calls and a cost estimate, calls nothing |
 | `python -m src.evals.generation_eval run` | Answers the 20 questions and runs the checks (paid generator calls) |
+| `python -m src.evals.generation_eval run --pipeline agent` | The same with the step 15 agent instead of `ask()` (OpenAI only). Stops, and logs nothing, once the cost passes $0.30 |
 | `python -m src.evals.generation_eval recheck` | Recomputes the checks of a saved run, no API call |
 | `python -m src.evals.generation_eval grade` | Grades the answers by hand. You can stop and resume |
 | `python -m src.evals.generation_eval judge` | Grades the answers with the judge LLM (paid). `--version 1` gives it only the answer sentence, `--version 2` (default) also the passage, `--version 3` also the looser trap rule. `--votes 3` takes the majority of 3 calls per answer, and `--pass 2` writes a repeat pass to its own file |
@@ -502,6 +505,56 @@ So, on these answers, Ragas adds no information that the free checks in code and
 - The 0.5 cutoff was chosen after seeing the scores.
 - One grader at minimal reasoning effort. A stronger grader, or Norwegian prompts, might misread less; neither was tested.
 - Ragas ran as shipped. Dropping bare "Ja." and "Nei." statements would lift some scores, but that is a change to the tool, not a test of it.
+
+## Agent (step 15)
+
+`ask()` searches once with the question and answers from the top 5 chunks. Step 15 adds an agent that decides for itself what to search, how often, and when to answer, and scores it on the same 20 questions ([spec](docs/specs/step15-agent.md)). For example, for `q083` (a long, informal question about damage to a neighbour's things) the agent searched for `ansvar skade andres eiendom nabo leie passe på ansvar dekning` instead of the question's own words.
+
+`ask_agent()` in `src/generation/agent.py` is a loop of about 70 lines over OpenAI function calling, with no agent framework. `gpt-5-mini` at `LLM_EFFORT=low`, the generator of `ask()`, gets three tools:
+
+- `search(query, policy)`: the top 5 `hybrid_bm25` chunks, from all policies or from one.
+- `read_page(doc_name, page_number)`: every chunk on one page.
+- `answer(...)`: the fields of the `ask()` answer, with the same citation rules. It ends the loop.
+
+Our code runs each tool call and sends the result back, for at most 6 rounds; in the last round the model must answer. The guardrails run as in `ask()`, and the output checks see every chunk the agent saw. The agent works with OpenAI only, and `/ask` still uses `ask()`.
+
+Run `20261203T113031861510Z-generation`, against the step 11 `ask()` run:
+
+| Measure | `ask()` (step 11) | Agent |
+| :--- | ---: | ---: |
+| Human grades: correct, partly, wrong | 17, 2, 1 | 18, 1, 1 |
+| Refusal | 18 / 20 | 20 / 20 |
+| Context recall | 14 / 15 | 14 / 15 |
+| Right policy | 14 / 15 | 14 / 15 |
+| Quote is real | 12 / 15 | 15 / 15 |
+| Page is real | 14 / 15 | 15 / 15 |
+| Cites the answer | 14 / 15 | 14 / 15 |
+| Language | 20 / 20 | 20 / 20 |
+| Chunks seen per answer | 5.0 | 5.2 |
+| Answer length (median) | 200 characters | 376 characters |
+| Tokens in, out | 41,177, 10,562 | 68,383, 14,865 |
+| Cost for 20 questions | $0.031 | $0.047 |
+| Latency, median and p95 | 6.3 s, 14.7 s | 14.0 s, 37.5 s |
+
+- **Tool use:** the agent searched once on 19 of 20 questions. Only `t05` searched again, with the single word `tatovering`. It filtered by policy once (`q017`, `kasko`), never called `read_page` and never reached the round limit. Every query was a rewrite of the question into keywords, so each one needed a new Gemini embedding (free tier).
+- **Grades:** 5 answers changed their facts. Their human grades were given quickly, then reviewed once against the judge's reasons. 15 grades were carried from step 11.
+  - `q046` stays `wrong`. "Punkt 5.3" exists in four policies, and the question names none. `ask()` found no 5.3 and refused. The agent found 5.3 of the home policies and described it with correct citations, but the answer sentence is 5.3 of the car policies. Search still misses that chunk.
+  - `q029` went from `partly` to `correct`: it now quotes what *saksanlegg* means.
+  - `q066` went from `correct` to `partly`: the facts are right, but it starts with "Nei." although the exception applies.
+  - `q083` stays `correct`: it says the neighbour case is covered and quotes the exclusion for things looked after for rent.
+  - `q092` went from `partly` to `correct`. It bases its "Nei" on the liability rule (boats up to 14 feet with a motor up to 10 HK). The `ask()` answers rely only on the legal-aid exclusion and read as if the boat itself weren't insured.
+- **Checks:** every quote and page is real (15 of 15), against 12 and 14 for `ask()`. The two answers that `ask()` failed on refusal now pass: `q046` refused, and `q088` marked the question as not covered. The agent saw almost the same number of chunks, so more context doesn't explain this.
+- **Judge v2** (`gpt-5-nano`, $0.012) agreed with the human grades on 12 of 20, against 14.8 of 20 for a single vote on the step 6 `ask()` answers (step 9). It graded 4 of the 5 trap refusals `partly` or `wrong`. The agent's refusals say what it didn't find and then list related passages, and the judge reads that as no refusal. Of the 5 answers graded in this step, it disagreed on 3: it misread a real quote in `q029`, graded `q083` wrong for its opening "Ja" though the answer states the exclusion, and missed in `q066` that "Nei" contradicts the explanation. The agent's answers are about twice as long, which gives the judge more to disagree with.
+- **By the judge's grades** the agent does worse: 12 correct, 5 partly and 3 wrong, against 18, 1 and 1 for the step 8 `ask()` answers (the step 11 run wasn't judged; 17 of its 20 answers have the same facts as step 8). The 6 differences are 4 trap refusals, `q083` (`wrong`: it starts with "Ja" though the case in the question is excluded) and `q029` (`partly`). Without the traps, 11, 2 and 2 against 13, 1 and 1.
+
+So, by the human grades, the agent answers about as well as `ask()` on these 20 questions: 18 correct against 17, a difference of one answer, which is noise. `q046` is wrong in both, because search misses the chunk. By the judge it does worse, mostly because of how it words refusals. It costs 1.5 times as much and takes more than twice as long. It behaves like `ask()` with a rewritten query, because no question needs a second search. Questions that need passages from two policies would show what the agent adds (see the [plan](docs/plan.md), "Two-policy questions").
+
+### Known flaws
+
+- One run of 20 answers; `gpt-5-mini` doesn't call the same tools twice. A difference of one or two answers is noise.
+- One person graded. The 5 new grades were given quickly and reviewed once against the judge's reasons.
+- Judge v3 has a looser rule for refusals (step 10) and might grade the agent's refusals as the human did. It wasn't run.
+- The instructions ask the agent to search again when the passages don't answer. It almost never did, and other instructions weren't tried.
 
 ## Old end-to-end evaluation
 

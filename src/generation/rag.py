@@ -64,6 +64,7 @@ class AskResult:
     input_tokens: int | None
     output_tokens: int | None  # includes reasoning tokens
     guard: dict = field(default_factory=dict)  # step 13: what each guardrail found and did; empty when off
+    steps: list[dict] = field(default_factory=list)  # step 15: the agent's tool calls; empty for ask()
 
 
 PROMPT = """You are an insurance policy assistant.

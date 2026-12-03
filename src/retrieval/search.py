@@ -6,7 +6,7 @@ Rank Fusion (RRF), BM25 word search, and hybrid_bm25 (pgvector and BM25
 merged with RRF), hybrid_bm25_rerank (the top 20 of hybrid_bm25, reordered by
 a cross-encoder) and hybrid_bm25_rerank_gte (the same with a lighter cross-encoder).
 
-Spec: docs/specs/step5-reranker.md
+Spec: docs/specs/step05-reranker.md
 """
 
 from dataclasses import dataclass, field, replace
