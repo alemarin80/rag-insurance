@@ -80,7 +80,7 @@ For example, `q043` asks `Hva er erstatningen for tyveri av sykkel registrert i 
 
 ### How scoring works
 
-Each question stores an answer sentence copied from the policy text. A retrieved chunk is correct if it contains that sentence, whichever document it comes from, so the labels survive re-chunking (scorer version 2, see the [spec](docs/specs/step0-retrieval-eval.md)). For each question, the scorer takes the rank of the first correct chunk in the top 20:
+Each question stores an answer sentence copied from the policy text. A retrieved chunk is correct if it contains that sentence, whichever document it comes from, so the labels survive re-chunking (scorer version 2, see the [spec](docs/specs/step00-retrieval-eval.md)). For each question, the scorer takes the rank of the first correct chunk in the top 20:
 
 - **Hit@k:** 1 if a correct chunk is in the top k (1, 5 or 20), else 0.
 - **MRR@20:** 1 divided by the rank of the first correct chunk, or 0 if none is in the top 20.
@@ -112,7 +112,7 @@ Original wording (questions that often copy the policy text, which favors word s
 | 2a, 2b | Chunk cleanup: tables read column by column, chunks cut at sentence ends | 183 | 0.713 | 0.713 | 0.827 | 0.821 |
 | 3 | Identical chunks stored once | 164 | 0.723 | 0.723 | 0.836 | 0.829 |
 
-Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](docs/specs/step5-reranker.md)). It only reorders the top 20, so Hit@20 can't change:
+Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](docs/specs/step05-reranker.md)). It only reorders the top 20, so Hit@20 can't change:
 
 | Wording | `hybrid_bm25` | Reranker | nDCG@5 | Difference vs `hybrid_bm25` (95% interval) | Verdict |
 | :--- | ---: | :--- | ---: | :--- | :--- |
@@ -134,7 +134,7 @@ What the history shows:
 
 ### Chunk contexts (step 7)
 
-Step 7 ([spec](docs/specs/step7-contextual-retrieval.md)) gave each chunk 1 to 2 Norwegian sentences, written by `gpt-5-mini` from the whole policy, that say which policy, section and point the chunk belongs to. Search embedded and indexed the context plus the chunk text. The stored chunk text, the scorer and the generator didn't change. The result is no measurable difference, so the search tables are back to the chunk text alone. The contexts stay in `data/chunk_contexts.jsonl`, and `python -m src.ingestion.ingest --contexts` uses them again.
+Step 7 ([spec](docs/specs/step07-contextual-retrieval.md)) gave each chunk 1 to 2 Norwegian sentences, written by `gpt-5-mini` from the whole policy, that say which policy, section and point the chunk belongs to. Search embedded and indexed the context plus the chunk text. The stored chunk text, the scorer and the generator didn't change. The result is no measurable difference, so the search tables are back to the chunk text alone. The contexts stay in `data/chunk_contexts.jsonl`, and `python -m src.ingestion.ingest --contexts` uses them again.
 
 The following table shows nDCG@5 on the 53 `dev` questions, against step 3:
 
@@ -222,10 +222,10 @@ The following table shows all metrics on the starting chunks (209 chunks, before
 - On the original wording, `hybrid` scored better on 1 question and worse on none. The difference on nDCG@5 is +0.011 (95% interval 0.000 to +0.032), which is no measurable difference.
 - On the reworded wording, `hybrid` and `vector` score the same on every question. The keyword side matches only `q092`, and that match doesn't change its rank.
 - Rewording made `vector` worse on 8 questions and better on 1. The reworded numbers are the baseline for later steps; the original ones show how much copied words help.
-- `bm25` (step 1, [spec](docs/specs/step1-bm25.md)) is BM25 word search with Norwegian stemming. On the original wording it leads `vector` on every metric: 16 questions better, 9 worse, nDCG@5 +0.104 (95% interval -0.008 to +0.213). The interval includes 0, so this is no measurable difference, and the copied words favor `bm25`.
+- `bm25` (step 1, [spec](docs/specs/step01-bm25.md)) is BM25 word search with Norwegian stemming. On the original wording it leads `vector` on every metric: 16 questions better, 9 worse, nDCG@5 +0.104 (95% interval -0.008 to +0.213). The interval includes 0, so this is no measurable difference, and the copied words favor `bm25`.
 - On the reworded wording, `bm25` and `vector` are level: 16 questions better, 13 worse, nDCG@5 +0.024 (95% interval -0.106 to +0.154). `bm25` finds the answer in the top 20 less often (0.887 against 0.943).
 - `bm25` and `vector` miss different questions. On the reworded wording each misses 11 in the top 5, but only 4 of them are the same (`q046`, `q064`, `q082`, `q088`). This is the case for combining them in step 4.
-- `hybrid_bm25` (step 4, [spec](docs/specs/step4-hybrid-bm25.md)) against `hybrid`, on nDCG@5:
+- `hybrid_bm25` (step 4, [spec](docs/specs/step04-hybrid-bm25.md)) against `hybrid`, on nDCG@5:
   - Original wording: 13 questions better, 2 worse, +0.105 (95% interval +0.036 to +0.178). This is the first measurable gain, but the copied words help the BM25 side.
   - Reworded wording: 14 better (for example `q007`, `q043`, `q090`), 5 worse (`q009`, `q029`, `q035`, `q060`, `q072`), +0.067 (95% interval -0.021 to +0.156). No measurable difference.
   - Against `vector` and `bm25` alone on the reworded wording, it's ahead too (+0.067 and +0.043), but neither difference is measurable.
@@ -233,7 +233,7 @@ The following table shows all metrics on the starting chunks (209 chunks, before
 
 ### What changed since the pilot
 
-The [pilot](docs/reports/step0-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
+The [pilot](docs/reports/step00-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
 
 ### Known flaws
 
@@ -263,7 +263,7 @@ Replace `RUN_ID` with the ID that an earlier run printed. `run` needs committed 
 
 ## Answer evaluation (step 6)
 
-Step 6 ([spec](docs/specs/step6-generation-eval.md)) scores the answers the API would give, not only the search. It sets a baseline: the prompt, the generator and `top_k` are unchanged.
+Step 6 ([spec](docs/specs/step06-generation-eval.md)) scores the answers the API would give, not only the search. It sets a baseline: the prompt, the generator and `top_k` are unchanged.
 
 - **Questions:** 20 in `data/generation_eval.jsonl`. 15 come from `dev`, 5 per type, drawn with seed 42, and each has its answer sentence. 5 are trap questions that no policy answers.
 - **Pipeline:** `ask_detailed()` with `hybrid_bm25` and the top 5 chunks. `gpt-5-mini` answers at `LLM_EFFORT=low`. Queries use the saved embeddings.
@@ -304,7 +304,7 @@ Judge v1 saw only the answer sentence. It agreed with the human grades on 16 of 
 
 A human review of these 4 confirmed 3 grades and changed `q092` from `correct` to `partly`.
 
-Judge v2 also gets the chunk that contains the answer sentence ([spec](docs/specs/step6-generation-eval.md)). It agreed on 17 of 20 (85%):
+Judge v2 also gets the chunk that contains the answer sentence ([spec](docs/specs/step06-generation-eval.md)). It agreed on 17 of 20 (85%):
 
 - Fixed: `q083` and `q029`.
 - Still different: `q088` (judge `partly`: it still calls the second policy's limit unsupported), and `q092` (judge `correct`: it misses that the exclusion is about legal aid).
@@ -318,7 +318,7 @@ The first version of two checks was too strict: right policy passed 4 of 15 and 
 
 ### Citation file names (step 8)
 
-In the step 6 run, `q031` cited the document `fremtind_bil_ansvar.pdf | side 2`: the generator copied the chunk header `[fremtind_bil_ansvar.pdf | side 2]` from the prompt. The answer was right, but it failed 3 checks ([spec](docs/specs/step8-citation-doc-name.md)). Two changes in `src/generation/rag.py`:
+In the step 6 run, `q031` cited the document `fremtind_bil_ansvar.pdf | side 2`: the generator copied the chunk header `[fremtind_bil_ansvar.pdf | side 2]` from the prompt. The answer was right, but it failed 3 checks ([spec](docs/specs/step08-citation-doc-name.md)). Two changes in `src/generation/rag.py`:
 
 - The header labels the file and the page apart: `[Dokument: fremtind_bil_ansvar.pdf, side: 2]`.
 - The answer schema allows only the file names of the 5 retrieved chunks, as an enum in the structured output. The model can't return another name.
@@ -342,7 +342,7 @@ Run `20261130T065604955892Z-generation`, against the step 6 run:
 
 ### Judge majority of 3 (step 9)
 
-`gpt-5-nano` takes no temperature, so the same judge prompt can give a different grade on each call. `judge --votes 3` calls the judge 3 times per answer and keeps the majority. With 3 different votes, the grade is `partly` ([spec](docs/specs/step9-judge-majority.md)). Each line keeps all the votes.
+`gpt-5-nano` takes no temperature, so the same judge prompt can give a different grade on each call. `judge --votes 3` calls the judge 3 times per answer and keeps the majority. With 3 different votes, the grade is `partly` ([spec](docs/specs/step09-judge-majority.md)). Each line keeps all the votes.
 
 Two passes of 3 votes on the step 6 run, which has human grades (judge v2, 120 calls):
 
