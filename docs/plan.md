@@ -28,7 +28,7 @@ Part 1 measured search and answers. Part 2 adds what a service needs around them
 | :---: | :--- | :--- |
 | 13 | Guardrails: input checks (prompt injection, off-topic, personal data) and output checks (citations, language) in `ask()` and `/ask`, scored on a committed attack and normal set ([spec](specs/step13-guardrails.md)). Done: rules block 7 of 10 injections and mask 8 of 8; with the classifier 10 of 10 and 7 of 7 off-topic, no false blocks | Under $0.01 per run |
 | 14 | Ragas: `faithfulness`, `context_precision` and `context_recall` on the 20 saved answers of the step 11 run, graded by `gpt-5-nano`, and their agreement with the human grades. Checks the standard tool against the measures here, as step 6 checked the judge ([spec](specs/step14-ragas.md)). Done: 3 runs for $0.062. Context recall finds the missed answer but scores 2 easy ones low; faithfulness varies between runs and marks bare "Ja."/"Nei." unsupported. No information beyond the code checks and human grades | About $0.05 |
-| 15 | Agent: `gpt-5-mini` with `search`, `read_page` and `answer` tools in a hand-written loop (at most 6 rounds), scored on the 20 answer questions against `ask()` ([spec](specs/step15-agent.md)) | About $0.10 |
+| 15 | Agent: `gpt-5-mini` with `search`, `read_page` and `answer` tools in a hand-written loop (at most 6 rounds), scored on the 20 answer questions against `ask()` ([spec](specs/step15-agent.md)). Done: 17 correct, 3 partly, 0 wrong against 17, 2, 1 for `ask()`, at 1.5 times the cost and 2.2 times the median latency. One search on 19 of 20 questions, so these questions can't show a gain | About $0.10 |
 | 16 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression | $0 |
 | 17 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report | About $0.02 |
 | 18 | Infrastructure as code: Terraform for the API and Postgres, validated and planned locally, no deploy | $0 |
@@ -64,7 +64,3 @@ Collected 2026-12-03. Each becomes a step with a spec when it is picked.
 - Embeddings stay on Gemini, using the free tier. The free tier can use the data you send to improve Google products.
 - The model stays `gemini-embedding-2-preview`. Query embedding works with the current API key. The pricing page lists only `gemini-embedding-2`, and changing the model means re-embedding all chunks.
 - The judge for step 6 is `gpt-5-nano` (OpenAI, paid), with the generator `gpt-5-mini`. The Gemini key had no credit.
-
-## Not planned
-
-- An agent or ReAct loop. The pipeline is a fixed workflow: one search, then one answer.

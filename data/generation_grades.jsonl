@@ -59,3 +59,23 @@
 {"question_id": "t03", "run_id": "20261130T091945686897Z-generation", "grade": "correct", "note": "carried from step 8 run", "time": "2026-11-30T09:20:08+00:00"}
 {"question_id": "t04", "run_id": "20261130T091945686897Z-generation", "grade": "correct", "note": "carried from step 8 run", "time": "2026-11-30T09:20:08+00:00"}
 {"question_id": "t05", "run_id": "20261130T091945686897Z-generation", "grade": "correct", "note": "carried from step 8 run", "time": "2026-11-30T09:20:08+00:00"}
+{"question_id": "q046", "run_id": "20261203T113031861510Z-generation", "grade": "partly", "note": "quick grade; describes point 5.3 of the home policies with correct citations, but the answer sentence is the car policies' 5.3; the question names no policy", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q029", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "quick grade; explains what saksanlegg means", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q083", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "quick grade", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q066", "run_id": "20261203T113031861510Z-generation", "grade": "partly", "note": "quick grade; facts right, but starts with 'Nei.' though the exception applies", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q092", "run_id": "20261203T113031861510Z-generation", "grade": "partly", "note": "quick grade; as in step 11, mixes the liability rule and the legal-aid exclusion", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q016", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q031", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q088", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q071", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q017", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q032", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q051", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q039", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q057", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "q033", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "t01", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "t02", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "t03", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "t04", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}
+{"question_id": "t05", "run_id": "20261203T113031861510Z-generation", "grade": "correct", "note": "carried from step 11 run: same facts", "time": "2026-12-03T12:30:33+00:00"}

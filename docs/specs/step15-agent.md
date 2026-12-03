@@ -1,6 +1,6 @@
 # Step 15: agent
 
-Status: approved 2026-12-03.
+Status: approved 2026-12-03. Done 2026-12-03: run `20261203T113031861510Z-generation`, judge v2. See the README section "Agent (step 15)".
 
 ## Goal
 
