@@ -7,3 +7,8 @@ data/policies/*.pdf
 TODO.md
 # Private notes for Claude Code. Never commit.
 CLAUDE.local.md
+# Terraform (step 17): the state and the variable file hold secrets.
+infra/**/.terraform/
+infra/**/*.tfstate
+infra/**/*.tfstate.*
+infra/**/terraform.tfvars

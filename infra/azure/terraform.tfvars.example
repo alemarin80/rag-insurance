@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Never commit the copy.
+subscription_id = "SUBSCRIPTION_ID"
+database_url    = "postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require"
+gemini_api_key  = "GEMINI_KEY"
+api_keys        = ["LONG_RANDOM_KEY"]
+alert_email     = "EMAIL"
+# image_tag     = "COMMIT_SHA"   # default: latest
+# daily_limit   = 100
