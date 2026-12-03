@@ -28,10 +28,11 @@ Part 1 measured search and answers. Part 2 adds what a service needs around them
 | :---: | :--- | :--- |
 | 13 | Guardrails: input checks (prompt injection, off-topic, personal data) and output checks (citations, language) in `ask()` and `/ask`, scored on a committed attack and normal set ([spec](specs/step13-guardrails.md)). Done: rules block 7 of 10 injections and mask 8 of 8; with the classifier 10 of 10 and 7 of 7 off-topic, no false blocks | Under $0.01 per run |
 | 14 | Ragas: `faithfulness`, `context_precision` and `context_recall` on the 20 saved answers of the step 11 run, graded by `gpt-5-nano`, and their agreement with the human grades. Checks the standard tool against the measures here, as step 6 checked the judge ([spec](specs/step14-ragas.md)). Done: 3 runs for $0.062. Context recall finds the missed answer but scores 2 easy ones low; faithfulness varies between runs and marks bare "Ja."/"Nei." unsupported. No information beyond the code checks and human grades | About $0.05 |
-| 15 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression | $0 |
-| 16 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report | About $0.02 |
-| 17 | Infrastructure as code: Terraform for the API and Postgres, validated and planned locally, no deploy | $0 |
-| 18 | Write-up: a short article on what was measured and what didn't help | $0 |
+| 15 | Agent: `gpt-5-mini` with `search`, `read_page` and `answer` tools in a hand-written loop (at most 6 rounds), scored on the 20 answer questions against `ask()` ([spec](specs/step15-agent.md)) | About $0.10 |
+| 16 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression | $0 |
+| 17 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report | About $0.02 |
+| 18 | Infrastructure as code: Terraform for the API and Postgres, validated and planned locally, no deploy | $0 |
+| 19 | Write-up: a short article on what was measured and what didn't help | $0 |
 
 ## Ideas, not yet ordered
 
@@ -39,7 +40,7 @@ Collected 2026-12-03. Each becomes a step with a spec when it is picked.
 
 | Idea | What | Cost |
 | :--- | :--- | :--- |
-| Agent | A tool-calling agent over the RAG: search the policies, read a page, compare two policies, refuse. Scored on the 20 answer questions against plain `ask()` | About $0.05 |
+| Two-policy questions | 10 to 15 questions that need passages from two policies (for example glass damage in both `ansvar` and `kasko`), each with one answer sentence per policy. Scored on whether both sentences are retrieved, `ask()` against the agent. The 20 answer questions have none, so they can't show what the agent adds | About $0.05 |
 | Mobile chat | A small web chat page (installable on a phone) over `/ask/stream`: answer as it arrives, citations, guard record | $0 |
 | Deploy | The API and the agent in a container on a cloud service, with Postgres and pgvector, an API key and a rate limit, reachable from a phone | Free tier, or a few dollars a month |
 | LoRA classifier | Replace the `gpt-5-nano` guardrail classifier with a small Norwegian model fine-tuned with LoRA on synthetic data; compare on the 40 guardrail items | $0 (local CPU), a few cents of synthetic data |
