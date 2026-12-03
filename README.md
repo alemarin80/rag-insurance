@@ -608,7 +608,7 @@ If you leave a role's provider unset, it falls back to `LLM_PROVIDER`. The model
 
 The docstring of `src/llm.py` lists suggested models and marks which ones the smoke test has run. Use a judge from a different provider than the generator to avoid self-preference bias when you can. The answer evaluation here uses `gpt-5-nano` to judge `gpt-5-mini`: the same provider, a different model, because the Gemini key had no credit. `run_eval` and `simulate_users` refuse to start when any two of the three roles (generator, judge, simulator) use the same provider and model. To allow it on purpose, set `ALLOW_SAME_MODELS=1`. Embeddings always use Gemini, so a Gemini API key is required in every setup.
 
-The effort setting maps to `reasoning.effort` for OpenAI reasoning models (`gpt-5*`, `o*`) and to `thinking_level` for Gemini. Anthropic and `gpt-4*` models ignore it. A lower effort cuts latency and cost, and it can lower answer quality, so keep the judge at `default` unless you have measured the effect.
+The effort setting maps to `reasoning.effort` for OpenAI reasoning models (`gpt-5*`, `o*`), to `thinking_level` for Gemini and to `output_config.effort` for Anthropic, where `minimal` becomes `low`. `gpt-4*` models ignore it. A lower effort cuts latency and cost, and it can lower answer quality, so keep the judge at `default` unless you have measured the effect.
 
 ## Build the data
 

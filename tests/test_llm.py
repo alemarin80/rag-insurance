@@ -127,3 +127,51 @@ def test_openai_default_effort_sends_no_reasoning(openai_calls, monkeypatch):
     monkeypatch.setenv("JUDGE_EFFORT", "default")
     llm.generate_structured("hi", Answer, role="judge", model="gpt-5-mini")
     assert "reasoning" not in openai_calls
+
+
+def fake_anthropic(captured, stop_reason="end_turn"):
+    def parse(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            stop_reason=stop_reason,
+            parsed_output=Answer(text="ok") if stop_reason == "end_turn" else None,
+            usage=SimpleNamespace(input_tokens=5, output_tokens=3),
+        )
+
+    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=parse)))
+
+
+@pytest.fixture
+def anthropic_calls(monkeypatch):
+    captured = {}
+    monkeypatch.setitem(llm._clients, "anthropic", fake_anthropic(captured))
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    for k in ("LLM_EFFORT", "JUDGE_EFFORT", "SIM_EFFORT"):
+        monkeypatch.delenv(k, raising=False)
+    return captured
+
+
+def test_anthropic_default_model_is_opus():
+    assert resolve("llm", provider="anthropic") == ("anthropic", "claude-opus-5-5")
+
+
+def test_anthropic_structured_output_effort_and_fallbacks(anthropic_calls):
+    out, tokens_in, tokens_out = llm.generate_structured_usage("hi", Answer, effort="minimal", temperature=0.3)
+    assert out.text == "ok" and (tokens_in, tokens_out) == (5, 3)
+    c = anthropic_calls
+    assert c["model"] == "claude-opus-5-5" and c["output_format"] is Answer and c["max_tokens"] == 16000
+    assert c["output_config"] == {"effort": "low"}  # minimal has no Anthropic level
+    assert c["fallbacks"] == "default" and c["betas"] == ["server-side-fallback-2026-07-01"]
+    assert "temperature" not in c and "tool_choice" not in c
+
+
+def test_anthropic_model_without_fallbacks_and_default_effort(anthropic_calls, monkeypatch):
+    monkeypatch.setenv("JUDGE_EFFORT", "default")
+    llm.generate_structured("hi", Answer, role="judge", model="claude-haiku-5-5")
+    assert not {"fallbacks", "betas", "output_config"} & set(anthropic_calls)
+
+
+def test_anthropic_refusal_raises(monkeypatch):
+    monkeypatch.setitem(llm._clients, "anthropic", fake_anthropic({}, stop_reason="refusal"))
+    with pytest.raises(RuntimeError, match="refusal"):
+        llm.generate_structured("hi", Answer, provider="anthropic", effort="low")
