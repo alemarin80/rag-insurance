@@ -2,6 +2,7 @@ venv/
 .venv/
 __pycache__/
 .env
+.env.neon
 env
 data/policies/*.pdf
 TODO.md
@@ -12,3 +13,5 @@ infra/**/.terraform/
 infra/**/*.tfstate
 infra/**/*.tfstate.*
 infra/**/terraform.tfvars
+.neon
+node_modules/

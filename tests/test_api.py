@@ -44,6 +44,44 @@ def test_no_keys_set_needs_no_key(client):
     assert ask(client).status_code == 200
 
 
+@pytest.mark.parametrize("keys", [None, " , "])
+def test_hosted_api_refuses_to_start_without_keys(monkeypatch, keys):
+    from src.retrieval import bm25
+
+    monkeypatch.setenv("API_REQUIRE_KEY", "1")
+    if keys is None:
+        monkeypatch.delenv("API_KEYS", raising=False)
+    else:
+        monkeypatch.setenv("API_KEYS", keys)
+    monkeypatch.setattr(api, "init_schema", lambda: None)
+    monkeypatch.setattr(bm25, "get_index", lambda: None)
+    with pytest.raises(RuntimeError, match="API_KEYS"):
+        with TestClient(api.app):
+            pass
+
+
+def test_hosted_api_starts_with_key_without_schema_writes(monkeypatch):
+    from src.retrieval import bm25
+
+    monkeypatch.setenv("API_REQUIRE_KEY", "1")
+    monkeypatch.setenv("API_KEYS", "key")
+    monkeypatch.setenv("API_INIT_SCHEMA", "0")
+    monkeypatch.setattr(api, "init_schema", lambda: pytest.fail("runtime attempted schema setup"))
+    monkeypatch.setattr(bm25, "get_index", lambda: None)
+    with TestClient(api.app) as client:
+        assert client.get("/").status_code == 200
+
+
+def test_runtime_database_connection_does_not_issue_schema_sql(monkeypatch):
+    from src.ingestion import db
+
+    connection = object()  # does not implement execute()
+    monkeypatch.setenv("DATABASE_URL", "unused")
+    monkeypatch.setattr(db.psycopg, "connect", lambda *args, **kwargs: connection)
+    monkeypatch.setattr(db, "register_vector", lambda conn: None)
+    assert db.get_conn() is connection
+
+
 def test_key_is_checked(client, monkeypatch):
     monkeypatch.setenv("API_KEYS", "first, second")
     assert ask(client).status_code == 401

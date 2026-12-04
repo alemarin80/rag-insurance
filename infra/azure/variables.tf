@@ -57,16 +57,22 @@ variable "rate_per_minute" {
   default     = 10
 }
 
-variable "model_version" {
-  description = "gpt-5-mini model version for the Azure OpenAI deployment."
+variable "model_name" {
+  description = "Model and deployment name for Azure OpenAI."
   type        = string
-  default     = "2025-08-07"
+  default     = "gpt-5.4-mini"
+}
+
+variable "model_version" {
+  description = "Version of the Azure OpenAI model."
+  type        = string
+  default     = "2026-03-17"
 }
 
 variable "deployment_sku" {
-  description = "GlobalStandard, or DataZoneStandard to keep processing in the EU (about 10% more)."
+  description = "Azure OpenAI deployment SKU; DataZoneStandard in Sweden Central keeps model processing in the EU data zone."
   type        = string
-  default     = "GlobalStandard"
+  default     = "DataZoneStandard"
 }
 
 variable "deployment_capacity" {

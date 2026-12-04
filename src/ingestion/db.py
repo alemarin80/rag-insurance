@@ -23,12 +23,16 @@ load_dotenv()
 
 def get_conn():
     conn = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True)
-    conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-    register_vector(conn)
+    try:
+        register_vector(conn)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 def init_schema():
-    with get_conn() as conn:
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
         conn.execute(f"""
         CREATE TABLE IF NOT EXISTS chunks (
             id SERIAL PRIMARY KEY,

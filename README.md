@@ -729,6 +729,20 @@ To check that each provider and model works, run the live smoke test. It costs a
 python -m tests.smoke_llm --e2e
 ```
 
+## Azure deployment (step 17)
+
+The API runs in Azure Container Apps in Sweden Central and scales to zero when idle. Azure OpenAI runs `gpt-5.4-mini` on DataZoneStandard; the app calls it with managed identity. Neon Postgres serves the existing pgvector embeddings from Frankfurt, and Gemini embeds search queries. Use fictional questions for the demo; search text is sent to Gemini, and `/feedback` stores the submitted question and answer in Neon.
+
+To deploy, sign in with `az login` and select your subscription. Copy `infra/azure/terraform.tfvars.example` to the git-ignored `infra/azure/terraform.tfvars`, fill in the variables, and pin `image_tag` to a successful CI commit. Keep the variables and Terraform state private: both can hold secrets. Then run `terraform -chdir=infra/azure init`, `validate`, `plan`, and `apply` (use the same `-chdir` for each command). `terraform -chdir=infra/azure output -raw url` gives the base URL. On your phone, open `/docs` and use Authorize to enter the API key.
+
+The deployed demo requires an API key for `/ask`, `/ask/agent`, and `/feedback`. It allows 10 paid requests per day across all keys. The $5 monthly Azure budget sends alerts; it does not cap spending. The first post-deploy `/health` request took 10.6 seconds; one authenticated question took 6.2 seconds through `/ask` and 9.8 seconds through `/ask/agent` (four recorded tool calls). These are individual observations, not latency benchmarks.
+
+The cached-embedding retrieval evaluation matched local Postgres on all 78 questions. The 20-question Azure answer run (`20261204T171046158731Z-generation`) cost an estimated $0.059 in model tokens. Median answer latency was 2.69 s and p95 was 5.22 s, versus 6.27 s and 14.71 s in the step 11 run. The two runs used the same questions but differed in model and environment. Right-policy citations (14/15) and language (20/20) were unchanged. The automated refusal check went from 18/20 to 16/20, citations pointing to the answer from 14/15 to 13/15, and verbatim quotes from 12/15 to 13/15. Human review and the phone test are pending.
+
+Manual triage of the four Azure refusal failures: `q046` missed the requested clause in both runs; `q092` gave the right exclusion but incorrectly marked itself uncovered; `q017` provided the animal-damage deductible reduction and acknowledged that the combined deductible and legal coverage were unclear; `q032` correctly distinguished not having the replaced parts from parts being unavailable on the market, which is the separate condition in the gold answer. This triage is not a full human grade.
+
+For a hardened deployment, initialize the schema once as its owner (`python -m src.ingestion.db` with the owner connection). Create a separate, non-owner Postgres login without elevated role memberships, and run `infra/azure/runtime-grants.sql` as the owner with `psql -v ON_ERROR_STOP=1 -v runtime_role=ROLE`. Set `database_url` to the runtime login's connection string and pin an image that supports `API_REQUIRE_KEY=1` and `API_INIT_SCHEMA=0`. Do not switch the live database credential while running an older image that performs schema writes at startup.
+
 ## Next steps
 
 - Follow the [retrieval improvement plan](docs/plan.md).

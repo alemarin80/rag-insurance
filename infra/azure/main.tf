@@ -35,11 +35,11 @@ resource "azurerm_cognitive_account" "openai" {
 }
 
 resource "azurerm_cognitive_deployment" "gpt5mini" {
-  name                 = "gpt-5-mini" # the deployment name is the LLM_MODEL the app sends
+  name                 = var.model_name # the deployment name is the LLM_MODEL the app sends
   cognitive_account_id = azurerm_cognitive_account.openai.id
   model {
     format  = "OpenAI"
-    name    = "gpt-5-mini"
+    name    = var.model_name
     version = var.model_version
   }
   sku {
@@ -54,6 +54,7 @@ resource "azurerm_container_app_environment" "env" {
   name                       = "${var.name}-env"
   location                   = azurerm_resource_group.rg.location
   resource_group_name        = azurerm_resource_group.rg.name
+  logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.logs.id
 }
 
@@ -110,6 +111,14 @@ resource "azurerm_container_app" "api" {
       env {
         name        = "API_KEYS"
         secret_name = "api-keys"
+      }
+      env {
+        name  = "API_REQUIRE_KEY"
+        value = "1"
+      }
+      env {
+        name  = "API_INIT_SCHEMA"
+        value = "0"
       }
       env {
         name  = "LLM_PROVIDER"

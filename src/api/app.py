@@ -38,8 +38,11 @@ NOTE = (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Ensure the DB schema, including the feedback table, exists on startup."""
-    init_schema()
+    """Validate hosted configuration and warm the retrieval index."""
+    if os.getenv("API_REQUIRE_KEY") == "1" and not api_keys():
+        raise RuntimeError("API_KEYS must contain a key when API_REQUIRE_KEY=1.")
+    if os.getenv("API_INIT_SCHEMA", "1") != "0":
+        init_schema()
     from src.retrieval import bm25
 
     bm25.get_index()  # build the in-memory BM25 index once, not on the first request
@@ -67,6 +70,8 @@ def require_key(key: str | None = Security(api_key_header)) -> str:
     """Return the caller's key, or raise 401. Without API_KEYS every caller is "local"."""
     keys = api_keys()
     if not keys:
+        if os.getenv("API_REQUIRE_KEY") == "1":
+            raise HTTPException(status_code=503, detail="API authentication is not configured.")
         return "local"
     if key and any(hmac.compare_digest(key.encode(), k.encode()) for k in keys):
         return key
