@@ -72,6 +72,11 @@ resource "azurerm_container_app" "api" {
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
 
+  lifecycle {
+    # Terraform seeds the image on creation; GitHub Actions owns later releases.
+    ignore_changes = [template[0].container[0].image]
+  }
+
   identity {
     type = "SystemAssigned"
   }
