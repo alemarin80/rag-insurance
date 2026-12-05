@@ -1,59 +1,57 @@
-# Step 19: streaming answers and request metrics
+# Step 19: safe progress streaming and request metrics
 
-Status: draft, waiting for approval.
+Status: approved and implemented locally. Hosted rollout and the paid probe are pending.
 
-## Goal
+Use this spec to integrate `/ask/stream`, verify the safety boundary, and interpret request logs. The stream shows progress while a request runs. It does not make the fully checked answer arrive sooner, and it never streams model tokens or partial answers.
 
-Two things a running service needs and the API doesn't have:
+## API contract
 
-1. **Streaming.** `/ask` returns nothing until the whole answer is written: a median of 6.3 seconds in the step 11 run. `/ask/stream` sends the answer word by word as the model writes it, so the user sees the first words sooner.
-2. **Request metrics.** Every `/ask` and `/ask/stream` request logs its tokens, cost and latency, and a report sums them. Today only the evaluation scripts count tokens.
+`POST /ask/stream` accepts the same JSON body (`question`, optional `mode` and `top_k`), API key, per-key rate limit, and shared daily limit as `POST /ask`. A submission goes through the existing quota dependency once. Authentication, request validation, and quota errors return ordinary HTTP errors before the stream opens.
 
-## Non-goals
+After admission, the server returns `text/event-stream` with `Cache-Control: no-store` and `X-Accel-Buffering: no`. Each event has JSON in its `data` field:
 
-- Streaming for the agent (step 15) or for Gemini and Anthropic. With those providers, `/ask/stream` sends the whole answer in one event.
-- A web UI, WebSockets, authentication or a rate limit.
-- Changing `ask()`, the prompt or search.
-
-## Design
-
-`POST /ask/stream` takes the body of `/ask` and returns server-sent events (`text/event-stream`):
-
-| Event | When | Data |
+| Event | Data | When |
 | :--- | :--- | :--- |
-| `chunks` | after search | the retrieved chunks' file names and pages |
-| `delta` | as the model writes | the next piece of the answer text |
-| `done` | at the end | everything `/ask` returns, plus `ttft_ms` |
-| `error` | on a failure | the error message |
+| `progress` | `{"stage":"accepted"}`, then `search`, `generation`, or `validation` | After admission and before each stage the request reaches. No question, model text, or retrieval content. |
+| `done` | The same response fields as `/ask`, including the checked answer and citations | After all applicable output checks, or immediately after an input block. |
+| `error` | `{"message":"Unable to answer the question."}` | If processing fails after the HTTP 200 stream opens. No exception details. |
 
-- A question the input guardrails block gets `done` at once, with no model call, as in `/ask`.
-- `src/llm.py` gets `stream_structured()`. For OpenAI it uses `client.responses.stream(text_format=...)`: the model writes the answer as JSON, our code parses the unfinished JSON after each piece (`jiter`, already installed with `openai`) and sends the new characters of the `answer` field. The answer field comes before the citations in the schema, so it streams first.
-- The output guardrails need the whole answer, so they run at the end. If one replaces the answer (a prompt leak), `done` carries the replacement and the client must show it instead of the streamed text.
+Both endpoints share the same retrieval, generation, and guardrail pipeline. An input block returns a fixed refusal with no search or answer generation. The optional input classifier can make its own model call. A prompt leak, failed language check, or failed citation check replaces generated output with a fixed refusal and removes its citations. On a coverage refusal, the citation check does not apply and the API strips any unverified citations. Both routes enforce the checks even when `GUARDRAILS=0`; offline RAG and `/ask/agent` keep their existing guardrail behavior. The API omits the input question and classifier free-text reason from guard metadata.
 
-Request metrics: both endpoints write one row per request to a new Postgres table `request_log`: time, endpoint, provider, model, effort, search mode, tokens in and out, cost, search time, total time, time to the first answer text (`ttft_ms`, stream only), guardrail block, error. It stores no question or answer text, so no personal data is logged. The price table moves from `generation_eval.py` to `src/llm.py`.
+`/chat` sends one same-origin POST per submission, renders fixed progress messages, and displays the answer and citations as text only after `done`. It handles 401, 429, stream errors, and a stream that closes without `done`. It does not reconnect, fall back to `/ask`, or automatically retry. Closing the page or locking chat aborts the browser request but cannot undo quota or generation already in flight.
 
-`python -m src.api.metrics report` prints, per endpoint and model: requests, errors, blocks, median and p95 total time and time to first text, search time, tokens and cost per request, and total cost.
+## Request metrics
 
-## Evaluation
+Uvicorn emits one JSON `ask_request` record at INFO per POST to `/ask` or `/ask/stream`, including rejected and failed requests. Keep the INFO console sink enabled in deployed revisions. No metrics table, migration, or additional database grant is needed. Keep `API_INIT_SCHEMA=0` and use the restricted runtime login with the existing grants in [runtime-grants.sql](../../infra/azure/runtime-grants.sql).
 
-`python -m src.api.metrics probe` sends the 15 answerable questions of the answer evaluation to `/ask` and to `/ask/stream` on a running server, in turns, and the report compares them:
+- **Work:** `input_guard_ms`, `search_ms` (including query embedding if used), `generation_ms` (including model response parsing), and `validation_ms` (output guards). A phase that never ran is `null`.
+- **Response:** `first_progress_ms` and `first_visible_answer_ms` measure elapsed time from server receipt through the first progress frame and final answer or refusal payload, respectively. These are application send times, not browser paint times. `first_progress_ms` is `null` for `/ask`. No answer payload means `first_visible_answer_ms` is `null`. `total_ms` spans the server request, including admission and response sends, not cold-start queueing or network latency outside the app.
+- **Outcome:** Records include endpoint, HTTP status, and outcome. A stream can have HTTP 200 and outcome `error`; use the outcome, not HTTP status alone. An unfinished response is `incomplete`.
+- **Usage:** Records include the generator's configured provider, model, effort, and available token counts, plus `estimated_generation_cost_usd`. Optional classifier usage and its estimate are separate. `null` means no usage or price is available, not zero cost. [The static price table](../../src/pricing.py) estimates uncached generation, not actual billed cost; it excludes embeddings, retries, and infrastructure.
+- **Privacy:** The records contain no question, answer, citation text, IP address, request headers, keys, raw exception, or other free-text request data. This does not change `/feedback`, which deliberately stores feedback content, or the host's separate access logs.
 
-- Time until the first answer text: `ttft_ms` for the stream, total time for `/ask`.
-- Total time of both, to show that streaming doesn't make the whole answer slower.
-- The streamed answer equals the answer in `done`, for every question.
+To inspect a restricted export of the app console as JSON, run:
 
-## Known flaws
+```bash
+jq -R 'sub("^[^{]*"; "") | fromjson? | select(.event == "ask_request")' app.log
+```
 
-- 15 questions, one run each, on one laptop with a remote model. Latency varies from call to call; the medians show only large differences.
-- With streaming, the user reads the answer before the output checks run.
-- The time to first text includes the model's reasoning at `LLM_EFFORT=low`, which streams nothing.
+Use `app.log` for the console export. Group by endpoint and model, count outcomes, and compare total and first-visible-answer latency separately from first-progress latency. Exclude `null` values from latency summaries and report the number of cost estimates alongside their sum. Do not treat estimates as a bill.
 
-## Cost
+## Verify locally
 
-30 `gpt-5-mini` answers at about $0.0016 each: about $0.05. The question embeddings use Gemini on the free tier.
+Run the local checks with the repository virtual environment and Node.js. They use test doubles at the retrieval, quota-store, and model boundaries rather than cloud credentials:
 
-## Acceptance criteria
+```bash
+GEMINI_API_KEY=dummy venv/bin/python -m pytest -q
+node --check src/api/chat/assets/chat.js
+node tests/chat_stream.cjs
+```
 
-1. Unit tests with a fake OpenAI stream, no API call: the deltas join to the final answer, including quotes and line breaks in the text; the events come in order; a blocked question makes no model call; each request writes one `request_log` row with its cost.
-1. One probe run, logged, and its report.
-1. A README section: time to first text against `/ask`, total time, cost per request, and how to read the report.
+The Python suite includes a loopback Uvicorn HTTP smoke test. It verifies that progress reaches the client while generation and output checks are still gated, that only `done` delivers answer text and citations, and that the two send timings are distinct. Additional tests cover the shared limits, blocked and refused results, error sanitization, missing price data, and privacy. The Node test exercises fragmented events, safe rendering, loading, abort, and no automatic retry.
+
+## Hosted acceptance (pending)
+
+Before rollout, keep the restricted Neon login and API-key requirement. Deploy API and chat from the same revision, retain the existing quota grants, and confirm the ingress does not buffer the event stream or terminate it during expected model latency. Verify console log collection and restrict access and retention. No schema or infrastructure changes are part of Step 19.
+
+After separate approval for deployment and paid requests, use approved non-sensitive policy questions to verify `/chat` and both answer routes through hosted ingress. Confirm progress before `done`, no model text before `done`, correct refusal and quota behavior, and the corresponding content-free metrics. Compare client-observed first-progress and final-answer times separately, and label cold starts separately. No hosted or paid measurements are available from local verification.

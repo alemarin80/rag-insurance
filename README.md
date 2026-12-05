@@ -646,6 +646,12 @@ To run the pipeline:
    curl http://localhost:8000/health
    ```
 
+## Chat progress and request metrics (step 19)
+
+`/chat` uses `POST /ask/stream` to show progress. The chat displays the answer and citations only after the server finishes its safety checks; progress does not make the checked answer arrive sooner. `/ask` remains available for JSON clients. Both routes share authentication and request limits.
+
+To verify a deployment, inspect the `ask_request` JSON records in the app console. `first_progress_ms` measures the first status frame; `first_visible_answer_ms` measures when the server sends the complete checked answer or refusal, not when the browser displays it. `total_ms` measures server request time. Token counts and cost estimates appear when available. Metrics store no question or answer and need no database changes. The [Step 19 spec](docs/specs/step19-streaming-metrics.md) explains the log fields and local checks. Hosted verification and paid measurements are pending.
+
 ## Choose providers and models
 
 The generator, the judge, and the simulator can each use Gemini, OpenAI, or Anthropic. Set these variables in `.env`:

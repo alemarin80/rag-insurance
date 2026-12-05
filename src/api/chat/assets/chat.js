@@ -85,6 +85,50 @@ function showAnswer(text, result) {
   conversation.prepend(article);
 }
 
+const progressText = new Map([
+  ["accepted", "Spørsmålet er mottatt …"],
+  ["search", "Søker i forsikringsvilkårene …"],
+  ["generation", "Skriver et svar …"],
+  ["validation", "Kontrollerer svaret …"],
+]);
+
+async function readAnswer(response, onProgress) {
+  if (response.headers.get("content-type")?.split(";")[0] !== "text/event-stream" || !response.body) {
+    throw new Error("Missing event stream");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let buffer = "";
+  let complete = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Stream ended without an answer");
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const lines = buffer.slice(0, boundary.index).split(/\r?\n/);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
+        if (event === "error") throw new Error("Request failed");
+        if (event !== "progress" && event !== "done") continue;
+        const data = JSON.parse(lines.filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).replace(/^ /, "")).join("\n"));
+        if (event === "progress") {
+          onProgress(progressText.get(data.stage));
+        } else {
+          if (typeof data.answer !== "string") throw new Error("Missing answer");
+          complete = true;
+          return data;
+        }
+      }
+    }
+  } finally {
+    if (!complete) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (pending || !apiKey) return;
@@ -99,12 +143,12 @@ composer.addEventListener("submit", async (event) => {
   composer.setAttribute("aria-busy", "true");
   status.textContent = "Jobber med svaret … Første svar etter en pause kan ta litt lenger tid.";
   try {
-    const response = await fetch("/ask", {
+    const response = await fetch("/ask/stream", {
       method: "POST",
       cache: "no-store",
       redirect: "error",
       signal: request.signal,
-      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      headers: { "Content-Type": "application/json", "Accept": "text/event-stream", "X-API-Key": apiKey },
       body: JSON.stringify({ question: text }),
     });
     if (pending !== request) return;
@@ -118,9 +162,10 @@ composer.addEventListener("submit", async (event) => {
       return;
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const result = await response.json();
+    const result = await readAnswer(response, (message) => {
+      if (pending === request && message) status.textContent = message;
+    });
     if (pending !== request) return;
-    if (typeof result.answer !== "string") throw new Error("Missing answer");
     showAnswer(text, result);
     if (question.value.trim() === text) question.value = "";
     status.textContent = "Svar mottatt.";
