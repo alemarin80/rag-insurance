@@ -749,6 +749,12 @@ A push to `main` runs the tests, publishes the image, and deploys its digest if 
 
 Terraform manages the app configuration but ignores image changes after creation. To roll back an image, use `az containerapp update --resource-group rag-insurance --name rag-insurance-api --container-name api --image IMAGE` with a previously verified digest, then repeat the smoke checks. A later green push to `main` will deploy again; revert the offending code to make the rollback stick.
 
+## Mobile chat (step 20)
+
+Open `/chat` on the API host. Enter the same demo API key used on `/docs`, then ask a fictional question. The page shows a waiting message and renders the full answer, citations, and any guard record. The key and conversation are kept only in page memory; locking or reloading clears them. The page does not send conversation history with subsequent questions.
+
+You can add the page to your home screen in browsers that support it. It still needs a network connection. Streaming comes later, in step 19.
+
 ## Next steps
 
 - Follow the [retrieval improvement plan](docs/plan.md).

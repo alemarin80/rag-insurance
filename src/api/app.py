@@ -22,8 +22,11 @@ import os
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Security
+from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from src.ingestion.db import get_conn, init_schema
 from src.generation.agent import ask_agent
@@ -56,6 +59,24 @@ app = FastAPI(
     description=NOTE + " Ask questions about Norwegian insurance terms. Click Authorize and enter your API key.",
     lifespan=lifespan,
 )
+
+CHAT_DIR = Path(__file__).with_name("chat")
+app.mount("/chat/assets", StaticFiles(directory=CHAT_DIR / "assets"), name="chat-assets")
+
+
+@app.get("/chat", include_in_schema=False)
+def chat():
+    return FileResponse(CHAT_DIR / "index.html", media_type="text/html", headers={
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            "connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'none'"
+        ),
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    })
+
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 _recent: dict[str, deque] = defaultdict(deque)  # request times per key, for RATE_PER_MINUTE
