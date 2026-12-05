@@ -48,7 +48,7 @@ unlock.addEventListener("submit", (event) => {
 lock.addEventListener("click", () => lockChat({ clear: true }));
 window.addEventListener("pagehide", () => lockChat({ clear: true, focus: false }));
 element("example").addEventListener("click", () => {
-  question.value = "Hva er egenandelen ved bruk av rettshjelpsdekningen i husforsikringen?";
+  question.value = question.placeholder;
   question.focus();
 });
 
