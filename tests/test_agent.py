@@ -152,3 +152,11 @@ def test_agent_stats():
     s = agent_stats(rows, max_rounds=3)
     assert s["tool_calls_mean"] == 2.0 and s["tool_calls_max"] == 3 and s["hit_round_limit"] == 1
     assert s["chunks_seen_mean"] == 2.0 and s["tools"] == {"search": 3, "answer": 2, "read_page": 1}
+
+
+def test_agent_runs_on_azure(setup, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "azure")
+    client = FakeClient([[call("answer", answer_args(), "c1")]])
+    monkeypatch.setitem(llm._clients, "azure", client)
+    r = agent.ask_agent("Er glass dekket?")
+    assert client.requests[0]["model"] == "gpt-5-mini" and r.answer.answer.startswith("Ja")

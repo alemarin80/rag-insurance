@@ -29,10 +29,12 @@ Part 1 measured search and answers. Part 2 adds what a service needs around them
 | 13 | Guardrails: input checks (prompt injection, off-topic, personal data) and output checks (citations, language) in `ask()` and `/ask`, scored on a committed attack and normal set ([spec](specs/step13-guardrails.md)). Done: rules block 7 of 10 injections and mask 8 of 8; with the classifier 10 of 10 and 7 of 7 off-topic, no false blocks | Under $0.01 per run |
 | 14 | Ragas: `faithfulness`, `context_precision` and `context_recall` on the 20 saved answers of the step 11 run, graded by `gpt-5-nano`, and their agreement with the human grades. Checks the standard tool against the measures here, as step 6 checked the judge ([spec](specs/step14-ragas.md)). Done: 3 runs for $0.062. Context recall finds the missed answer but scores 2 easy ones low; faithfulness varies between runs and marks bare "Ja."/"Nei." unsupported. No information beyond the code checks and human grades | About $0.05 |
 | 15 | Agent: `gpt-5-mini` with `search`, `read_page` and `answer` tools in a hand-written loop (at most 6 rounds), scored on the 20 answer questions against `ask()` ([spec](specs/step15-agent.md)). Done: by hand 18 correct, 1 partly, 1 wrong against 17, 2, 1 for `ask()`; by the judge 12 correct against 18. It costs 1.5 times as much and takes 2.2 times the median latency. One search on 19 of 20 questions, so these questions can't show a gain | About $0.10 |
-| 16 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression | $0 |
-| 17 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report | About $0.02 |
-| 18 | Infrastructure as code: Terraform for the API and Postgres, validated and planned locally, no deploy | $0 |
-| 19 | Write-up: a short article on what was measured and what didn't help | $0 |
+| 16 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression. Skipped: the unit tests already run on every push (`.github/workflows/ci.yml`), and the gate would add little | $0 |
+| 17 | Deploy on Azure: the API and the agent in Azure Container Apps, answers from Azure OpenAI (`gpt-5-mini`, managed identity, no API key in the cloud), Postgres with pgvector on Neon, all in Terraform. `/ask` and `/ask/agent` behind an API key, a rate limit and a daily cap, reachable from a phone ([spec](specs/step17-deploy-azure.md)) | $0 at light use; about $0.0016 per question, $0.03 for one eval run |
+| 18 | Continuous deployment: GitHub Actions builds the image and deploys it on every push to main once the tests pass, logged in to Azure with OIDC | $0 |
+| 19 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report ([spec](specs/step19-streaming-metrics.md)) | About $0.05 |
+| 20 | Mobile chat: a small web chat page (installable on a phone) over `/ask/stream`: answer as it arrives, citations, guard record | $0 |
+| 21 | Write-up: a short article on what was measured and what didn't help | $0 |
 
 ## Ideas, not yet ordered
 
@@ -41,10 +43,7 @@ Collected 2026-12-03. Each becomes a step with a spec when it is picked.
 | Idea | What | Cost |
 | :--- | :--- | :--- |
 | Two-policy questions | 10 to 15 questions that need passages from two policies (for example glass damage in both `ansvar` and `kasko`), each with one answer sentence per policy. Scored on whether both sentences are retrieved, `ask()` against the agent. The 20 answer questions have none, so they can't show what the agent adds | About $0.05 |
-| Mobile chat | A small web chat page (installable on a phone) over `/ask/stream`: answer as it arrives, citations, guard record | $0 |
-| Deploy | The API and the agent in a container on a cloud service, with Postgres and pgvector, an API key and a rate limit, reachable from a phone | Free tier, or a few dollars a month |
 | LoRA classifier | Replace the `gpt-5-nano` guardrail classifier with a small Norwegian model fine-tuned with LoRA on synthetic data; compare on the 40 guardrail items | $0 (local CPU), a few cents of synthetic data |
-| Azure | An `azure` provider in `src/llm.py` (Azure OpenAI), tested with fakes; Terraform for Azure | $0 without an account |
 | Tracing | OpenTelemetry spans for guard, search and generation, viewable in Phoenix locally | $0 |
 | Multimodal | A vision model reads the PDF tables, compared with the step 2a text | About $0.10 |
 

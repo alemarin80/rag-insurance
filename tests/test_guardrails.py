@@ -184,6 +184,8 @@ def test_api_returns_guard_without_the_question(monkeypatch):
         {"input": {"question": "[telefon]", "masked": ["telefon"], "blocked": None}},
     )
     monkeypatch.setattr(api, "ask_detailed", lambda *a, **k: result)
+    monkeypatch.setattr(api, "count_today", lambda: 1)  # step 17 daily limit; no database here
+    monkeypatch.delenv("API_KEYS", raising=False)
     res = TestClient(api.app).post("/ask", json={"question": "Ring 91234567"})
     assert res.status_code == 200
     assert res.json()["guard"] == {"input": {"masked": ["telefon"], "blocked": None}}

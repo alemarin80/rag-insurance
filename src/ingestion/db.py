@@ -10,6 +10,7 @@ Initializes the `pgvector` extension and creates three tables:
       neighbor index for fast semantic similarity search over vector embeddings.
 - `eval_logs`: Stores evaluation runs: citations, retrieved pages, latency, token counts, and LLM-judge scores.
 - `user_feedback`: Stores thumbs-up/down ratings; `source` is `real` (API) or `simulated`.
+- `api_usage`: Paid API requests per day, for the daily limit of the deployed API (step 17).
 """
 
 import os
@@ -22,12 +23,16 @@ load_dotenv()
 
 def get_conn():
     conn = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True)
-    conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-    register_vector(conn)
+    try:
+        register_vector(conn)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 def init_schema():
-    with get_conn() as conn:
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
         conn.execute(f"""
         CREATE TABLE IF NOT EXISTS chunks (
             id SERIAL PRIMARY KEY,
@@ -63,6 +68,12 @@ def init_schema():
             answer TEXT NOT NULL,
             rating INT NOT NULL CHECK (rating IN (-1, 1)),
             comment TEXT
+        );
+
+        -- Step 17: paid API requests per day (/ask, /ask/agent), checked against DAILY_LIMIT.
+        CREATE TABLE IF NOT EXISTS api_usage (
+            day DATE PRIMARY KEY,
+            requests INT NOT NULL
         );
         -- Added later, so older databases get these through ALTER.
         ALTER TABLE eval_logs
