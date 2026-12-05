@@ -90,11 +90,24 @@ jobs:
             --name "$AZURE_CONTAINER_APP" --container-name api --image "$image" \
             --query properties.latestRevisionName --output tsv --only-show-errors)
           [[ -n "$revision" ]]
-          app=$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" \
-            --name "$AZURE_CONTAINER_APP" --output json --only-show-errors)
-          jq -e --arg image "$image" --arg revision "$revision" \
-            '.properties as $p | $p.latestReadyRevisionName == $revision and
-             any($p.template.containers[]; .name == "api" and .image == $image)' <<< "$app"
+          ready=false
+          for attempt in {1..18}; do
+            app=$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_CONTAINER_APP" --output json --only-show-errors)
+            if jq -e --arg image "$image" --arg revision "$revision" \
+              '.properties as $p | $p.latestReadyRevisionName == $revision and
+               any($p.template.containers[]; .name == "api" and .image == $image)' \
+              <<< "$app" > /dev/null; then
+              ready=true
+              break
+            fi
+            echo "Waiting for revision $revision to become ready ($attempt/18)."
+            sleep 10
+          done
+          if [[ "$ready" != true ]]; then
+            echo "::error::Revision $revision did not become ready with the expected image."
+            exit 1
+          fi
           fqdn=$(jq -er '.properties.configuration.ingress.fqdn' <<< "$app")
           curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 30 \
             "https://$fqdn/health" | jq -e '.status == "ok"'
