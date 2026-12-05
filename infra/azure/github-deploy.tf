@@ -10,7 +10,8 @@ resource "azurerm_federated_identity_credential" "github_main" {
   user_assigned_identity_id = azurerm_user_assigned_identity.github_deploy.id
   audience                  = ["api://AzureADTokenExchange"]
   issuer                    = "https://token.actions.githubusercontent.com"
-  subject                   = "repo:alemarin80/rag-insurance:ref:refs/heads/main"
+  # GitHub's immutable subject includes both the owner ID and repository ID.
+  subject = "repo:alemarin80@351466071/rag-insurance@1471772882:ref:refs/heads/main"
 }
 
 resource "azurerm_role_definition" "github_deploy" {
