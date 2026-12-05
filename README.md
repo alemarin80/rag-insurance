@@ -646,6 +646,12 @@ To run the pipeline:
    curl http://localhost:8000/health
    ```
 
+## Chat progress and request metrics (step 19)
+
+`/chat` uses `POST /ask/stream` to show progress. The chat displays the answer and citations only after the server finishes its safety checks; progress does not make the checked answer arrive sooner. `/ask` remains available for JSON clients. Both routes share authentication and request limits.
+
+To verify a deployment, inspect the `ask_request` JSON records in the app console. `first_progress_ms` measures the first status frame; `first_visible_answer_ms` measures when the server sends the complete checked answer or refusal, not when the browser displays it. `total_ms` measures server request time. Token counts and cost estimates appear when available. Metrics store no question or answer and need no database changes. The [Step 19 spec](docs/specs/step19-streaming-metrics.md) explains the log fields and local checks. Hosted verification and paid measurements are pending.
+
 ## Choose providers and models
 
 The generator, the judge, and the simulator can each use Gemini, OpenAI, or Anthropic. Set these variables in `.env`:
@@ -748,6 +754,12 @@ For a hardened deployment, initialize the schema once as its owner (`python -m s
 A push to `main` runs the tests, publishes the image, and deploys its digest if the commit is still the tip of `main`. Pull requests do not deploy. GitHub Actions uses OIDC with a managed identity scoped to the API app. For initial setup, apply Terraform as an Azure operator and set the repository variables `AZURE_DEPLOY_CLIENT_ID` (from the `github_deploy_client_id` Terraform output), `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`. These are IDs, not credentials. The workflow checks the live revision, `/health`, and that unauthenticated `/ask` returns 401 without calling a model.
 
 Terraform manages the app configuration but ignores image changes after creation. To roll back an image, use `az containerapp update --resource-group rag-insurance --name rag-insurance-api --container-name api --image IMAGE` with a previously verified digest, then repeat the smoke checks. A later green push to `main` will deploy again; revert the offending code to make the rollback stick.
+
+## Mobile chat (step 20)
+
+Open `/chat` on the API host. Enter the same demo API key used on `/docs`, then ask a fictional question. The page shows a waiting message and renders the full answer, citations, and any guard record. The key and conversation are kept only in page memory; locking or reloading clears them. The page does not send conversation history with subsequent questions.
+
+You can add the page to your home screen in browsers that support it. It still needs a network connection. Streaming comes later, in step 19.
 
 ## Next steps
 

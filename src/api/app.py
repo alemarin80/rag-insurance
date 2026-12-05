@@ -5,11 +5,12 @@ Endpoints:
     GET  /health    - Verifies Postgres connectivity.
     POST /ask       - Runs RAG (default hybrid_bm25) and returns grounded answer + citations,
                       with the guardrail record (step 13) as `guard`.
+    POST /ask/stream - Runs the same RAG pipeline, with progress and a checked final answer over SSE.
     POST /ask/agent - The step 15 agent: the same response plus its tool calls as `steps`.
     POST /feedback  - Logs thumbs-up/down user feedback to Postgres for eval loops.
 
-Access (step 17): with API_KEYS set (comma-separated), /ask, /ask/agent and /feedback need an
-X-API-Key header with one of the keys. /ask and /ask/agent also allow RATE_PER_MINUTE requests
+Access (step 17): with API_KEYS set (comma-separated), all POST routes need an X-API-Key header
+with one of the keys. The ask routes also allow RATE_PER_MINUTE requests
 per key (default 10, kept in memory) and DAILY_LIMIT requests per day for all keys together
 (default 100, counted in the api_usage table). Without API_KEYS, as on a laptop, no key is needed.
 
@@ -18,22 +19,31 @@ Usage:
 """
 
 import hmac
+import json
 import os
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, HTTPException, Security
+from pathlib import Path
+from threading import Lock
+from fastapi import Depends, FastAPI, HTTPException, Request, Security
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import APIKeyHeader
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from src.api.metrics import ASK_PATHS, AskMetricsMiddleware, RequestMetrics
 from src.ingestion.db import get_conn, init_schema
 from src.generation.agent import ask_agent
-from src.generation.rag import AskResult, ask_detailed, Citation
+from src.generation.rag import AskResult, ask_detailed, ask_stages, Citation
 from src.retrieval.search import RetrievedChunk
 
 NOTE = (
     "Not affiliated with Fremtind. Answers come from Fremtind's public policy terms, "
     "may be wrong, and are not advice."
 )
+ASK_ERROR = "Unable to answer the question."
 
 
 @asynccontextmanager
@@ -47,7 +57,7 @@ async def lifespan(app: FastAPI):
 
     bm25.get_index()  # build the in-memory BM25 index once, not on the first request
     if not api_keys():
-        print("API_KEYS is not set: /ask, /ask/agent and /feedback need no key. Set it before you deploy.")
+        print("API_KEYS is not set: POST routes need no key. Set it before you deploy.")
     yield
 
 
@@ -56,9 +66,37 @@ app = FastAPI(
     description=NOTE + " Ask questions about Norwegian insurance terms. Click Authorize and enter your API key.",
     lifespan=lifespan,
 )
+app.add_middleware(AskMetricsMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.method == "POST" and request.url.path in ASK_PATHS:
+        # FastAPI's default 422 payload can include the supplied value.
+        return JSONResponse({"detail": "Invalid question, retrieval mode, or top_k."}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
+CHAT_DIR = Path(__file__).with_name("chat")
+app.mount("/chat/assets", StaticFiles(directory=CHAT_DIR / "assets"), name="chat-assets")
+
+
+@app.get("/chat", include_in_schema=False)
+def chat():
+    return FileResponse(CHAT_DIR / "index.html", media_type="text/html", headers={
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            "connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'none'"
+        ),
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    })
+
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 _recent: dict[str, deque] = defaultdict(deque)  # request times per key, for RATE_PER_MINUTE
+_rate_lock = Lock()
 
 
 def api_keys() -> list[str]:
@@ -81,12 +119,13 @@ def require_key(key: str | None = Security(api_key_header)) -> str:
 def check_rate(key: str) -> None:
     """Raise 429 if this key sent RATE_PER_MINUTE requests in the last 60 seconds."""
     limit = int(os.getenv("RATE_PER_MINUTE", "10"))
-    now, recent = time.monotonic(), _recent[key]
-    while recent and now - recent[0] > 60:
-        recent.popleft()
-    if len(recent) >= limit:
-        raise HTTPException(status_code=429, detail=f"More than {limit} requests a minute. Wait a minute.")
-    recent.append(now)
+    with _rate_lock:
+        now, recent = time.monotonic(), _recent[key]
+        while recent and now - recent[0] > 60:
+            recent.popleft()
+        if len(recent) >= limit:
+            raise HTTPException(status_code=429, detail=f"More than {limit} requests a minute. Wait a minute.")
+        recent.append(now)
 
 
 def count_today() -> int:
@@ -100,9 +139,15 @@ def count_today() -> int:
 
 def paid_request(key: str = Depends(require_key)) -> None:
     """Checks for requests that call the model: the key, the rate per key, then the daily limit."""
-    check_rate(key)
-    limit = int(os.getenv("DAILY_LIMIT", "100"))
-    if count_today() > limit:
+    try:
+        check_rate(key)
+        limit = int(os.getenv("DAILY_LIMIT", "100"))
+        count = count_today()
+    except HTTPException:
+        raise
+    except (Exception, SystemExit):
+        raise HTTPException(status_code=503, detail=ASK_ERROR) from None
+    if count > limit:
         raise HTTPException(status_code=429, detail=f"The daily limit of {limit} questions is reached. Try again tomorrow.")
 
 
@@ -171,10 +216,13 @@ def health():
 
 
 def response_fields(r: AskResult) -> dict:
-    """The AskResponse fields of an answer, without the question in the guard record."""
+    """Return answer fields without question text or classifier free text in guard metadata."""
     guard = r.guard
     if "input" in guard:  # don't echo the question back; say only what was masked
-        guard = {**guard, "input": {k: v for k, v in guard["input"].items() if k != "question"}}
+        input_guard = {k: v for k, v in guard["input"].items() if k != "question"}
+        if input_guard.get("classifier"):
+            input_guard["classifier"] = {k: v for k, v in input_guard["classifier"].items() if k != "reason"}
+        guard = {**guard, "input": input_guard}
     return dict(
         is_covered_in_context=r.answer.is_covered_in_context,
         answer=r.answer.answer,
@@ -185,10 +233,59 @@ def response_fields(r: AskResult) -> dict:
     )
 
 
+def checked_response(result: AskResult, metrics: RequestMetrics) -> AskResponse:
+    response = AskResponse(**response_fields(result))
+    if response.guard.get("input", {}).get("blocked"):
+        metrics.outcome = "input_blocked"
+    elif response.guard.get("output", {}).get("blocked"):
+        metrics.outcome = "output_blocked"
+    else:
+        metrics.outcome = "answered" if response.is_covered_in_context else "refused"
+    return response
+
+
 @app.post("/ask", response_model=AskResponse, dependencies=[Depends(paid_request)])
-def ask_endpoint(req: AskRequest):
+def ask_endpoint(req: AskRequest, request: Request):
     """Answer an insurance policy question with grounded citations."""
-    return AskResponse(**response_fields(ask_detailed(req.question, mode=req.mode, top_k=req.top_k)))
+    metrics: RequestMetrics = request.state.ask_metrics
+    metrics.mode = req.mode
+    try:
+        result = ask_detailed(req.question, mode=req.mode, top_k=req.top_k,
+                              enforce_checks=True, timings=metrics.timings)
+        return checked_response(result, metrics)
+    except (Exception, SystemExit):
+        metrics.outcome = "error"
+        raise HTTPException(status_code=503, detail=ASK_ERROR) from None
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def stream_answer(req: AskRequest, metrics: RequestMetrics):
+    yield sse("progress", {"stage": "accepted"})
+    try:
+        stages = ask_stages(req.question, req.mode, req.top_k, enforce_checks=True, timings=metrics.timings)
+        try:
+            while True:
+                yield sse("progress", {"stage": next(stages)})
+        except StopIteration as done:
+            response = checked_response(done.value, metrics)
+        yield sse("done", response.model_dump(mode="json"))
+    except (Exception, SystemExit):
+        metrics.outcome = "error"
+        yield sse("error", {"message": ASK_ERROR})
+
+
+@app.post("/ask/stream", response_class=StreamingResponse, dependencies=[Depends(paid_request)],
+          responses={200: {"content": {"text/event-stream": {}}}})
+def ask_stream_endpoint(req: AskRequest, request: Request):
+    """Send fixed progress events followed by one checked result or a sanitized error."""
+    metrics: RequestMetrics = request.state.ask_metrics
+    metrics.mode = req.mode
+    return StreamingResponse(stream_answer(req, metrics), media_type="text/event-stream", headers={
+        "Cache-Control": "no-store", "X-Accel-Buffering": "no",
+    })
 
 
 @app.post("/ask/agent", response_model=AgentResponse, dependencies=[Depends(paid_request)])

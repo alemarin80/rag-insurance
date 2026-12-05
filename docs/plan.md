@@ -32,8 +32,8 @@ Part 1 measured search and answers. Part 2 adds what a service needs around them
 | 16 | CI eval gate: GitHub Actions runs the retrieval evaluation and the guardrail rule checks on every push, with saved embeddings and no API key, and fails on a regression. Skipped: the unit tests already run on every push (`.github/workflows/ci.yml`), and the gate would add little | $0 |
 | 17 | Deploy on Azure: the API and the agent in Azure Container Apps, answers from Azure OpenAI (`gpt-5-mini`, managed identity, no API key in the cloud), Postgres with pgvector on Neon, all in Terraform. `/ask` and `/ask/agent` behind an API key, a rate limit and a daily cap, reachable from a phone ([spec](specs/step17-deploy-azure.md)) | $0 at light use; about $0.0016 per question, $0.03 for one eval run |
 | 18 | Continuous deployment: GitHub Actions builds the image and deploys it on every push to main once the tests pass, logged in to Azure with OIDC | $0 |
-| 19 | Streaming and request metrics: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report ([spec](specs/step19-streaming-metrics.md)) | About $0.05 |
-| 20 | Mobile chat: a small web chat page (installable on a phone) over `/ask/stream`: answer as it arrives, citations, guard record | $0 |
+| 20 | Mobile chat first: `/chat` uses the existing `/ask` endpoint and shows a waiting indicator, followed by the complete answer, citations and guard record. The demo key lives in memory only. | No extra hosting |
+| 19 | Streaming and request metrics after mobile chat: `/ask/stream` with server-sent events; tokens, cost and latency logged per request, with a report ([spec](specs/step19-streaming-metrics.md)). Wire streaming into `/chat`. | About $0.05 |
 | 21 | Write-up: a short article on what was measured and what didn't help | $0 |
 
 ## Ideas, not yet ordered

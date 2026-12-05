@@ -16,7 +16,7 @@ def client(monkeypatch):
     api._recent.clear()
     calls = {"ask": 0, "agent": 0, "today": 0}
 
-    def fake_ask(question, mode, top_k):
+    def fake_ask(question, mode, top_k, **kwargs):
         calls["ask"] += 1
         return AskResult(ANSWER, [], 5, 10, 2)
 

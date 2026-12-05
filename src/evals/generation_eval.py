@@ -31,6 +31,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from src.evals import retrieval_eval as rev
+from src.pricing import PRICES, cost_usd  # also imported by the other evals
 from src.evals.retrieval_eval import append_jsonl, normalize, read_jsonl, sha256, write_jsonl
 from src.ingestion.contexts import context_in_use
 # Shared with the output guardrails (step 13).
@@ -77,14 +78,7 @@ OLD_TRAP_WORDS = {
     "Gjelder bilforsikringen for elektrisk sparkesykkel på ferie i Spania?": ["sparkesykkel", "spania"],
 }
 
-# USD per million tokens (input, output). Check the provider's price page before a paid run.
-PRICES = {
-    ("openai", "gpt-5-mini"): (0.25, 2.00),
-    ("openai", "gpt-5-nano"): (0.05, 0.40),
-    # Azure OpenAI, Global Standard deployments (Azure retail price API, 2026-12-03). Data Zone costs 10% more.
-    ("azure", "gpt-5-mini"): (0.25, 2.00),
-    ("azure", "gpt-5-nano"): (0.05, 0.40),
-}
+
 # From the old evaluation (spec, "Cost"): tokens per call.
 EST_GEN_OUT = 550
 EST_JUDGE_IN = 500
@@ -245,13 +239,6 @@ def embed_missing() -> None:
 
 # --- cost and tokens ---
 
-def cost_usd(provider: str, model: str, tokens_in: int, tokens_out: int) -> float | None:
-    """Cost in USD from the PRICES table, or None if the model has no price."""
-    price = PRICES.get((provider, model))
-    if price is None:
-        return None
-    return (tokens_in * price[0] + tokens_out * price[1]) / 1_000_000
-
 
 def estimate_tokens(prompts: list[str]) -> dict:
     """Rough token estimate for the generator and judge calls of one run."""
@@ -331,7 +318,7 @@ def dry_run() -> dict:
           f"~{est['generator_in']} tokens in, ~{est['generator_out']} out")
     print(f"Judge {'/'.join(judge)} effort {resolve_effort('judge') or 'default'}: {est['calls_judge']} calls, "
           f"~{est['judge_in']} tokens in, ~{est['judge_out']} out")
-    print("Estimated cost: " + (f"${cost:.3f} (PRICES table in the module; check current prices)" if cost is not None else "no price for these models"))
+    print("Estimated cost: " + (f"${cost:.3f} (src/pricing.py; check current prices)" if cost is not None else "no price for these models"))
     return {**est, "missing": len(missing), "cost_usd": cost}
 
 
