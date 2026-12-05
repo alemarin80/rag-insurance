@@ -13,7 +13,7 @@ uvicorn src.api.app:app                                          # POST /ask
 
 For every step, see [Quickstart](#quickstart).
 
-This repository doesn't include a web UI, authentication, or the policy PDFs.
+The deployed demo has a browser chat at `/chat` and requires a demo API key. This repository doesn't include the source policy PDFs. For the project story and results, see the [insurance chatbot case study](docs/reports/step21-project-writeup.md).
 
 ## Results at a glance
 
@@ -751,7 +751,7 @@ For a hardened deployment, initialize the schema once as its owner (`python -m s
 
 ## Automatic releases (step 18)
 
-A push to `main` runs the tests, publishes the image, and deploys its digest if the commit is still the tip of `main`. Pull requests do not deploy. GitHub Actions uses OIDC with a managed identity scoped to the API app. For initial setup, apply Terraform as an Azure operator and set the repository variables `AZURE_DEPLOY_CLIENT_ID` (from the `github_deploy_client_id` Terraform output), `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`. These are IDs, not credentials. The workflow checks the live revision, `/health`, and that unauthenticated `/ask` returns 401 without calling a model.
+A push to `main` runs the tests. If the container inputs changed, the workflow publishes the image and deploys its digest unless a newer push changed those inputs again. Documentation-only pushes and pull requests don't deploy. GitHub Actions uses OIDC with a managed identity scoped to the API app. For initial setup, apply Terraform as an Azure operator and set the repository variables `AZURE_DEPLOY_CLIENT_ID` (from the `github_deploy_client_id` Terraform output), `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`. These are IDs, not credentials. The workflow checks the live revision, `/health`, and that unauthenticated `/ask` returns 401 without calling a model.
 
 Terraform manages the app configuration but ignores image changes after creation. To roll back an image, use `az containerapp update --resource-group rag-insurance --name rag-insurance-api --container-name api --image IMAGE` with a previously verified digest, then repeat the smoke checks. A later green push to `main` will deploy again; revert the offending code to make the rollback stick.
 
