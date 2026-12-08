@@ -2,23 +2,23 @@
 
 Evaluation comes first. Each step changes one thing and logs one result.
 
-| Step | Change | Needs new embeddings |
-| :---: | :--- | :--- |
-| 0 | Retrieval-only evaluation ([spec](specs/step00-retrieval-eval.md)). Done: `vector` and `hybrid` scored | Queries, once |
-| 1 | BM25 alone, using `bm25s` with a Norwegian stemmer ([spec](specs/step01-bm25.md)). Done: level with `vector` on reworded questions, misses different ones | No |
-| 2a | Bug fix, table-aware extraction: two-column tables (`Omfattes` / `Omfattes ikke`) written as labeled text instead of mixed columns ([spec](specs/step02a-table-extraction.md)). Done: no measurable change in retrieval | All chunks |
-| 2b | Sentence chunking (regular expression, from an audit of the PDFs), chunks allowed to cross pages ([spec](specs/step02b-sentence-chunking.md)). Done: 183 chunks, none under 300 characters, no measurable change in retrieval | All chunks |
-| 3 | Identical chunks stored once, with every source page ([spec](specs/step03-duplicate-chunks.md)). Done: 164 rows from 183, no embedding calls, no measurable change in retrieval | No |
-| 4 | Hybrid with Reciprocal Rank Fusion (BM25 and dense) ([spec](specs/step04-hybrid-bm25.md)). Done: `hybrid_bm25`, ahead of `hybrid` on both wordings, measurable only on the original | No |
-| 5 | Reranker on the top 20 ([spec](specs/step05-reranker.md)). Done: `hybrid_bm25_rerank`, +0.107 nDCG@5 on the reworded wording (measurable), about 20 s per question on the CPU. Lighter `hybrid_bm25_rerank_gte`: about 7 s, no measurable gain, worse than bge on the reworded wording | No |
-| 6 | Generation evaluation, with about 15 hand-graded answers, and a check that each answer cites the question's policy ([spec](specs/step06-generation-eval.md)). Done: 18 of 20 answers correct by hand and 1 partly, all 5 traps refused. The judge agrees on 16 of 20, and on 17 of 20 with the policy passage | No |
-| 7 | Contextual retrieval: an LLM-written context per chunk, used by search only ([spec](specs/step07-contextual-retrieval.md)). Done: no measurable difference on any of the 6 runs (-0.032 to -0.001 nDCG@5). Helps questions that name a point (`q046`), hurts questions on the legal-aid terms all PDFs share. Search is back to the chunk text alone; the answer run was skipped | All chunks |
-| 8 | Citation file names: the prompt labels file and page apart, and the answer schema allows only the retrieved files ([spec](specs/step08-citation-doc-name.md)). Done: every citation names a real PDF; `q031` passes 3 more checks, `q066` fails a quote check by one letter | No |
-| 9 | Judge majority of 3: `judge --votes 3` ([spec](specs/step09-judge-majority.md)). Done: majorities repeat on 18 of 20 answers against about 16 for single votes, but agree no more with the human grades (15 and 14 of 20, against 14.8 for a single vote). Most disagreements are systematic: refusals graded as no refusal | No |
-| 10 | Judge v3: "not in the excerpts" counts as a trap refusal ([spec](specs/step10-judge-trap-rule.md)). Done: on the step 6 answers traps 5 of 5 (v2: 3); on the held-out step 8 answers no change, as v2 already got the traps right. Answerable misses unchanged (`q092`, `q088`, `q029`, `q033`). Default stays v2 | No |
-| 11 | Answer language: prompt line and a `language` check, checks version 3 ([spec](specs/step11-answer-language.md)). Done: `q033` back in Norwegian, 20 of 20 pass; human grades 17 correct, 2 partly, 1 wrong | No |
-| 12 | API default: `/ask` and `ask()` use `hybrid_bm25`, the best mode without the 20-second reranker. The BM25 index is built at startup | No |
-| End | Score the `test` questions once. Done: `hybrid_bm25` 0.976 / 0.871 nDCG@5 (original / reworded), measurably ahead of `hybrid` and `vector` on the original wording. The reranker shows no measurable gain on `test` | Queries, once |
+| Step | Change |
+| :---: | :--- |
+| 0 | Retrieval-only evaluation ([spec](specs/step00-retrieval-eval.md)). Done: `vector` and `hybrid` scored<br>Embeds the questions once. |
+| 1 | BM25 alone, using `bm25s` with a Norwegian stemmer ([spec](specs/step01-bm25.md)). Done: level with `vector` on reworded questions, misses different ones |
+| 2a | Bug fix, table-aware extraction: two-column tables (`Omfattes` / `Omfattes ikke`) written as labeled text instead of mixed columns ([spec](specs/step02a-table-extraction.md)). Done: no measurable change in retrieval<br>Re-embeds all chunks. |
+| 2b | Sentence chunking (regular expression, from an audit of the PDFs), chunks allowed to cross pages ([spec](specs/step02b-sentence-chunking.md)). Done: 183 chunks, none under 300 characters, no measurable change in retrieval<br>Re-embeds all chunks. |
+| 3 | Identical chunks stored once, with every source page ([spec](specs/step03-duplicate-chunks.md)). Done: 164 rows from 183, no embedding calls, no measurable change in retrieval |
+| 4 | Hybrid with Reciprocal Rank Fusion (BM25 and dense) ([spec](specs/step04-hybrid-bm25.md)). Done: `hybrid_bm25`, ahead of `hybrid` on both wordings, measurable only on the original |
+| 5 | Reranker on the top 20 ([spec](specs/step05-reranker.md)). Done: `hybrid_bm25_rerank`, +0.107 nDCG@5 on the reworded wording (measurable), about 20 s per question on the CPU. Lighter `hybrid_bm25_rerank_gte`: about 7 s, no measurable gain, worse than bge on the reworded wording |
+| 6 | Generation evaluation, with about 15 hand-graded answers, and a check that each answer cites the question's policy ([spec](specs/step06-generation-eval.md)). Done: 18 of 20 answers correct by hand and 1 partly, all 5 traps refused. The judge agrees on 16 of 20, and on 17 of 20 with the policy passage |
+| 7 | Contextual retrieval: an LLM-written context per chunk, used by search only ([spec](specs/step07-contextual-retrieval.md)). Done: no measurable difference on any of the 6 runs (-0.032 to -0.001 nDCG@5). Helps questions that name a point (`q046`), hurts questions on the legal-aid terms all PDFs share. Search is back to the chunk text alone; the answer run was skipped<br>Re-embeds all chunks. |
+| 8 | Citation file names: the prompt labels file and page apart, and the answer schema allows only the retrieved files ([spec](specs/step08-citation-doc-name.md)). Done: every citation names a real PDF; `q031` passes 3 more checks, `q066` fails a quote check by one letter |
+| 9 | Judge majority of 3: `judge --votes 3` ([spec](specs/step09-judge-majority.md)). Done: majorities repeat on 18 of 20 answers against about 16 for single votes, but agree no more with the human grades (15 and 14 of 20, against 14.8 for a single vote). Most disagreements are systematic: refusals graded as no refusal |
+| 10 | Judge v3: "not in the excerpts" counts as a trap refusal ([spec](specs/step10-judge-trap-rule.md)). Done: on the step 6 answers traps 5 of 5 (v2: 3); on the held-out step 8 answers no change, as v2 already got the traps right. Answerable misses unchanged (`q092`, `q088`, `q029`, `q033`). Default stays v2 |
+| 11 | Answer language: prompt line and a `language` check, checks version 3 ([spec](specs/step11-answer-language.md)). Done: `q033` back in Norwegian, 20 of 20 pass; human grades 17 correct, 2 partly, 1 wrong |
+| 12 | API default: `/ask` and `ask()` use `hybrid_bm25`, the best mode without the 20-second reranker. The BM25 index is built at startup |
+| End | Score the `test` questions once. Done: `hybrid_bm25` 0.976 / 0.871 nDCG@5 (original / reworded), measurably ahead of `hybrid` and `vector` on the original wording. The reranker shows no measurable gain on `test`<br>Embeds the questions once. |
 
 ## Part 2: production concerns
 

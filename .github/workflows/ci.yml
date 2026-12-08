@@ -7,8 +7,23 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.release.outputs.needed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check whether the container inputs changed
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if bash scripts/release-inputs-unchanged.sh "$BEFORE" "$GITHUB_SHA"; then
+            echo 'needed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'needed=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -22,7 +37,7 @@ jobs:
   # Build and publish only after tests pass on main.
   image:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.test.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -60,13 +75,14 @@ jobs:
       AZURE_RESOURCE_GROUP: rag-insurance
       AZURE_CONTAINER_APP: rag-insurance-api
     steps:
-      - name: Check that this is still the tip of main
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check that main still has the same container inputs
         id: head
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+          git fetch origin refs/heads/main
+          if bash scripts/release-inputs-unchanged.sh "$GITHUB_SHA" FETCH_HEAD; then
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
           else
             echo "Skipping superseded commit $GITHUB_SHA."

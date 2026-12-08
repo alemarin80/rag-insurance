@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 558" width="1240" height="558" font-family="Helvetica, Arial, sans-serif" font-size="14" role="img" aria-labelledby="flowchart-horizontal-v2-title flowchart-horizontal-v2-desc">
+  <title id="flowchart-horizontal-v2-title">Insurance RAG: phone demo, pipeline, and evaluation</title>
+  <desc id="flowchart-horizontal-v2-desc">The phone demo runs input and output checks around the shared RAG core. Policy PDFs feed the chunk store. Separate benchmarks score retrieval on development and held-out questions and grade answers on an answer benchmark.</desc>
+  <defs>
+    <marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c2410c"/></marker>
+    <marker id="ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#333"/></marker>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#2563eb"/></marker>
+  </defs>
+  <rect width="1240" height="558" fill="#fff"/>
+  <rect x="444" y="280" width="352" height="250" rx="6" fill="#f1f1f5" stroke="#6b6b8a"/>
+  <g font-weight="bold">
+    <text x="64" y="34" fill="#9a3412">Phone demo</text>
+    <text x="468" y="34" fill="#333">Policy ingestion and RAG pipeline</text>
+    <text x="960" y="34" fill="#1d4ed8">Offline evaluation</text>
+  </g>
+  <g fill="none" stroke-width="1.5">
+    <g stroke="#c2410c">
+      <path d="M100 119V201" marker-end="url(#red)"/>
+      <path d="M232 201V119" marker-end="url(#red)"/>
+      <path d="M166 265V324" marker-end="url(#red)"/>
+      <path d="M218 352H466" marker-end="url(#red)"/>
+      <path d="M468 472H220" marker-end="url(#red)"/>
+      <path d="M114 472H32V234H62" marker-end="url(#red)"/>
+    </g>
+    <g stroke="#333">
+      <path d="M620 107V153" marker-end="url(#ink)"/>
+      <path d="M620 249V317" marker-start="url(#ink)" marker-end="url(#ink)"/>
+      <path d="M620 385V437" marker-end="url(#ink)"/>
+    </g>
+    <g stroke="#2563eb">
+
+      <path d="M960 234H860Q852 234 852 242V328Q852 336 844 336H774" marker-end="url(#blue)"/>
+      <path d="M772 368H958" marker-end="url(#blue)"/>
+      <path d="M772 472H958" marker-end="url(#blue)"/>
+    </g>
+  </g>
+  <g fill="#fed7aa" stroke="#ea580c">
+    <rect x="64" y="64" width="204" height="52" rx="4"/>
+    <rect x="64" y="204" width="204" height="58" rx="4"/>
+    <path d="M114 336Q146 336 166 326Q186 336 218 336V352Q218 374 166 390Q114 374 114 352Z"/>
+    <path d="M114 456Q146 456 166 446Q186 456 218 456V472Q218 494 166 510Q114 494 114 472Z"/>
+  </g>
+  <g fill="#ececf8" stroke="#8b7fd6">
+    <path d="M552 60H672L688 76V104H552Z"/>
+    <path d="M672 60V76H688" fill="none"/>
+    <rect x="468" y="156" width="304" height="90" rx="4"/>
+    <rect x="468" y="320" width="304" height="62" rx="4"/>
+    <rect x="468" y="440" width="304" height="64" rx="4"/>
+  </g>
+  <g fill="#fff" stroke="#8b7fd6">
+    <path d="M502 206V235C502 243 596 243 596 235V206Z"/>
+    <ellipse cx="549" cy="206" rx="47" ry="5"/>
+    <path d="M644 206V235C644 243 738 243 738 235V206Z"/>
+    <ellipse cx="691" cy="206" rx="47" ry="5"/>
+  </g>
+  <g fill="#bfdbfe" stroke="#2563eb">
+
+    <rect x="960" y="204" width="248" height="58" rx="4"/>
+    <rect x="960" y="340" width="248" height="56" rx="4"/>
+    <rect x="960" y="444" width="248" height="56" rx="4"/>
+  </g>
+  <g text-anchor="middle" fill="#0f172a">
+    <text x="166" y="86">Phone browser</text><text x="166" y="103" font-size="12">/chat</text>
+    <text x="166" y="228">FastAPI</text><text x="166" y="248" font-size="12">Azure Container Apps</text>
+    <text x="166" y="350">Input</text><text x="166" y="366">guardrail</text>
+    <text x="166" y="470">Output</text><text x="166" y="486">guardrail</text>
+    <text x="620" y="89">Policy PDFs</text>
+    <text x="620" y="179">Postgres + pgvector</text><text x="620" y="196" font-size="12">Gemini embeddings</text>
+    <text x="549" y="222" font-size="12">Local</text><text x="549" y="235" font-size="12">PostgreSQL</text>
+    <text x="691" y="222" font-size="12">Neon</text><text x="691" y="235" font-size="12">Hosted demo</text>
+    <text x="620" y="347">1. Retrieve</text><text x="620" y="367" font-size="12">Combine keyword and semantic rankings</text>
+    <text x="620" y="460">2. Generate</text><text x="620" y="478">Azure OpenAI (hosted demo)</text><text x="620" y="494" font-size="12">Answer + citations</text>
+
+    <text x="1084" y="228">Benchmark questions</text><text x="1084" y="248" font-size="12">Separate search and answer sets</text>
+    <text x="1084" y="362">Score retrieval</text><text x="1084" y="382" font-size="12">53 development / 25 held-out test</text>
+    <text x="1084" y="466">Grade answers</text><text x="1084" y="486" font-size="12">Correctness, citations, and refusals</text>
+  </g>
+  <text x="464" y="302" font-weight="bold" fill="#333">RAG core</text>
+  <g font-size="12" fill="#9a3412">
+    <text x="110" y="151">POST</text><text x="110" y="167">/ask/stream</text>
+    <text x="242" y="151">Progress messages,</text><text x="242" y="167">then answer or refusal</text>
+    <text x="368" y="343" text-anchor="middle">Question</text>
+    <text x="368" y="463" text-anchor="middle">Draft answer</text>
+    <text x="42" y="414">Checked reply</text>
+  </g>
+  <g font-size="12" fill="#333">
+    <text x="630" y="135">Extract text, index chunks</text>
+    <text x="630" y="270">Search</text>
+    <text x="630" y="415">Top 5 chunks (demo)</text>
+  </g>
+  <g font-size="12" fill="#1d4ed8" text-anchor="middle">
+    <text x="906" y="225">Test questions</text>
+    <text x="874" y="359">Ranked chunks</text>
+    <text x="874" y="463">Answers</text>
+  </g>
+
+</svg>

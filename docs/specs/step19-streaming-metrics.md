@@ -1,6 +1,6 @@
 # Step 19: safe progress streaming and request metrics
 
-Status: approved and implemented locally. Hosted rollout and the paid probe are pending.
+Status: deployed. Hosted smoke tests and console metrics were verified. A paired latency benchmark is pending.
 
 Use this spec to integrate `/ask/stream`, verify the safety boundary, and interpret request logs. The stream shows progress while a request runs. It does not make the fully checked answer arrive sooner, and it never streams model tokens or partial answers.
 
@@ -21,6 +21,8 @@ Both endpoints share the same retrieval, generation, and guardrail pipeline. An 
 `/chat` sends one same-origin POST per submission, renders fixed progress messages, and displays the answer and citations as text only after `done`. It handles 401, 429, stream errors, and a stream that closes without `done`. It does not reconnect, fall back to `/ask`, or automatically retry. Closing the page or locking chat aborts the browser request but cannot undo quota or generation already in flight.
 
 ## Request metrics
+
+For a deployed app, inspect `ask_request` JSON records in the app console. The metrics don’t require database changes. For the phone observation, see [Hosted acceptance](#hosted-acceptance).
 
 Uvicorn emits one JSON `ask_request` record at INFO per POST to `/ask` or `/ask/stream`, including rejected and failed requests. Keep the INFO console sink enabled in deployed revisions. No metrics table, migration, or additional database grant is needed. Keep `API_INIT_SCHEMA=0` and use the restricted runtime login with the existing grants in [runtime-grants.sql](../../infra/azure/runtime-grants.sql).
 
@@ -50,8 +52,8 @@ node tests/chat_stream.cjs
 
 The Python suite includes a loopback Uvicorn HTTP smoke test. It verifies that progress reaches the client while generation and output checks are still gated, that only `done` delivers answer text and citations, and that the two send timings are distinct. Additional tests cover the shared limits, blocked and refused results, error sanitization, missing price data, and privacy. The Node test exercises fragmented events, safe rendering, loading, abort, and no automatic retry.
 
-## Hosted acceptance (pending)
+## Hosted acceptance
 
 Before rollout, keep the restricted Neon login and API-key requirement. Deploy API and chat from the same revision, retain the existing quota grants, and confirm the ingress does not buffer the event stream or terminate it during expected model latency. Verify console log collection and restrict access and retention. No schema or infrastructure changes are part of Step 19.
 
-After separate approval for deployment and paid requests, use approved non-sensitive policy questions to verify `/chat` and both answer routes through hosted ingress. Confirm progress before `done`, no model text before `done`, correct refusal and quota behavior, and the corresponding content-free metrics. Compare client-observed first-progress and final-answer times separately, and label cold starts separately. No hosted or paid measurements are available from local verification.
+The hosted stream rejected an unauthenticated request with HTTP 401. A house-insurance question reached the client as a refusal after fixed progress events, and the corresponding content-free metrics were visible in Azure logs. A later live contents-policy smoke test returned the first progress event in 0.53 seconds and the checked answer in 7.11 seconds, with two citations. These are individual observations, not representative latencies or proof that the full answer arrived sooner. For a paired benchmark, use non-sensitive questions on both endpoints, distinguish warm requests from cold starts, and report first progress separately from the final answer.
