@@ -1,0 +1,14 @@
+You improve a Norwegian insurance search benchmark. Grade each task below yourself, using its rubric. Do not use any tools.
+For each task choose one verdict:
+- "keep": it passes the rubric as it is.
+- "fix": it fails, but a better question and/or better answer sentences make it pass. Give the fixed version:
+  "question": the new question in plain everyday Norwegian, one clear question a customer would ask, same kind of task
+  (pair = needs both excerpts for one point; compare = same point in both policies). It must NOT repeat 4 or more
+  words in a row from any excerpt. "answers": one answer sentence per excerpt, in excerpt order, each copied
+  character for character from its own excerpt, at most 200 characters, the shortest span that marks the answer.
+  Omit a field you don't change.
+- "drop": no reasonable fix exists (the excerpts can't support a good question of this kind).
+Reply with JSON Lines only: exactly one JSON object per task, in task order:
+{"id": ..., "verdict": "keep"|"fix"|"drop", "problem": ..., "reason": ..., "question": ... (fix only), "answers": [...] (fix only)}
+No other text.
+

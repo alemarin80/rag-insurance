@@ -1,0 +1,438 @@
+[
+ {
+  "id": "t001",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t002",
+  "decision": "fix",
+  "reworded": "Jeg har nettopp hatt et lite uhell med bilen og er litt stressa. Hvis bilen blir totalskadet, hvem får bilen da – dere eller jeg?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "removed leaked persona text"
+ },
+ {
+  "id": "t003",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Skade ved vanlig bruk, søl eller kondens."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t004",
+  "decision": "fix",
+  "reworded": "Hvor mye får jeg dekket for å gjenskape notater, tegninger, bilder og data som ble ødelagt?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t005",
+  "decision": "fix",
+  "reworded": "Får jeg hjelp med advokatutgifter for en tvist som oppstod mens forsikringen gjaldt?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "'en slik tvist' had no referent"
+ },
+ {
+  "id": "t006",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t007",
+  "decision": "fix",
+  "reworded": "Den stjålne bilen min dukket opp etter at jeg fikk utbetalt erstatning. Hvor lang tid har jeg på å betale tilbake pengene hvis jeg vil ha den igjen?",
+  "answers": [
+   "innen 21 dager etter at selskapet har sendt beskjed om at bilen er kommet til rette. Innen samme frist må erstatningen være tilbakebetalt."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t008",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Selskapets egne kostnader i forbindelse med saken kommer i tillegg til forsikringssummen."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t009",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t010",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "innen 3 år etter at skadetilfelle fant sted er bedømt som varig medisinsk invalid"
+  ],
+  "drop_reason": null,
+  "note": "case-exact answer"
+ },
+ {
+  "id": "t011",
+  "decision": "fix",
+  "reworded": "Jeg er stressa etter en krangel med naboen om eiendom. Dekkes en slik sak hvis den havner i forliksrådet?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t012",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t013",
+  "decision": "fix",
+  "reworded": "Jeg driver litt gårdsdrift ved siden av. Hvor stor kan omsetningen per år være før ansvarsdekningen ikke gjelder lenger?",
+  "answers": [
+   "ikke overstiger en årlig omsetning på 100 000 kroner"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t014",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t015",
+  "decision": "fix",
+  "reworded": "Når må jeg betale 3 000 kroner i egenandel for skade på mobilen eller nettbrettet – fra første skade, eller først etter flere skader i løpet av ett år?",
+  "answers": [
+   "Fra og med tredjegangs skade i henhold til vilkårspunkt 7.2 på mobiltelefon eller nettbrett er egenandelen 3 000 kroner. Dette gjelder innenfor en periode på ett kalenderår."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t016",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t017",
+  "decision": "fix",
+  "reworded": "Jeg har havnet i en tvist med det offentlige om et vedtak. Får jeg dekket rettshjelp for en slik sak?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "removed persona text"
+ },
+ {
+  "id": "t018",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t019",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t020",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t021",
+  "decision": "fix",
+  "reworded": "Må jeg gi selskapet beskjed om utgiftene jeg har hatt hvis saken min behandles i en særdomstol?",
+  "answers": [
+   "Sikrede skal informere selskapet om hvilke utgifter som er påløpt under eventuell behandling i særdomstol"
+  ],
+  "drop_reason": null,
+  "note": "original question/answer mismatched"
+ },
+ {
+  "id": "t022",
+  "decision": "fix",
+  "reworded": "Hvor mye dekkes per ting for private eiendeler jeg har med i bobilen?",
+  "answers": [
+   "maksimalt 10 000 kroner per gjenstand"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t023",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t024",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t025",
+  "decision": "fix",
+  "reworded": "Finnes det et minstebeløp for behandlingsutgifter etter en ulykke på reise, eller blir også små utgifter dekket?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "original mixed two exclusions"
+ },
+ {
+  "id": "t026",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t027",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t028",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t029",
+  "decision": "fix",
+  "reworded": "Hvis noen stjeler identiteten min og jeg havner i en rettstvist, hvor mye kan jeg få dekket til advokathjelp?",
+  "answers": [
+   "Kostnader til juridisk bistand dekkes med inntil 1 000 000 kroner"
+  ],
+  "drop_reason": null,
+  "note": "original answer was an exclusion"
+ },
+ {
+  "id": "t030",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Osteopat som ikke er medlem av Norsk osteopatforbund"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t031",
+  "decision": "fix",
+  "reworded": "Hvor mye blir utbetalt hvis føreren dør i ulykken og verken etterlater seg ektefelle, samboer eller barn yngre enn 20?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t032",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t033",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Båt over 15 fot eller med påhengsmotor over 10 HK, vannjet og vannscooter"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t034",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t035",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t036",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Hvis tilstanden fortsatt kan forventes å forandre seg etter tre-års dagen, skal erstatningen fastsettes etter den invaliditetsgrad som må antas å bli den endelige."
+  ],
+  "drop_reason": null,
+  "note": "answer now addresses later change"
+ },
+ {
+  "id": "t037",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t038",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "skal forsikringsselskapet erstatte tomtens omsetningsverdi før skaden. Erstatningen er oppad begrenset til verdi tilsvarende fem dekar."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t039",
+  "decision": "fix",
+  "reworded": "Blir erstatningen for naturskade kuttet hvis jeg bare har litt av skylden for skaden?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "simplified convoluted question"
+ },
+ {
+  "id": "t040",
+  "decision": "fix",
+  "reworded": "Hvor mye får jeg dekket til overnatting eller ekstra utgifter hvis avgangen blir forsinket av dårlig vær og jeg ikke kommer meg videre samme dag?",
+  "answers": [
+   "inntil 6 000 kroner per skadetilfelle per sikrede"
+  ],
+  "drop_reason": null,
+  "note": "original lacked context"
+ },
+ {
+  "id": "t041",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "duplicate of t032 (same chunk, same answer)",
+  "note": null
+ },
+ {
+  "id": "t042",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "nonsense question; answer does not address ID theft/natural damage",
+  "note": null
+ },
+ {
+  "id": "t043",
+  "decision": "fix",
+  "reworded": "Hvor stor del av forsikringssummen kan brukes på eksperter jeg henter inn selv, som ikke er utnevnt av domstolen?",
+  "answers": [
+   "inntil 20% av den totale forsikringssum"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t044",
+  "decision": "fix",
+  "reworded": "Jeg ble plutselig syk på reisen og må sendes hjem. Får også den jeg reiser sammen med kompensasjon?",
+  "answers": [
+   "Kompensasjon dekkes for sikrede og sikredes eneste reiseledsager eller en medforsikret medreisende."
+  ],
+  "drop_reason": null,
+  "note": "original answer irrelevant"
+ },
+ {
+  "id": "t045",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t046",
+  "decision": "fix",
+  "reworded": "Ved naturskade på andre bygg enn bolighus og hytte, hva mer enn selve bygget er dekket?",
+  "answers": [
+   "kun utvendig vannbasseng, gjerde og flaggstang"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t047",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t048",
+  "decision": "fix",
+  "reworded": "Dekkes naturskade på min private motorbåt når den står opplagt på land her i landet?",
+  "answers": [
+   "når disse ting er varer i næringsvirksomhet og befinner seg på land i Norge"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t049",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t050",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ }
+]

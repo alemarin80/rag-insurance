@@ -23,7 +23,10 @@ RERANK_MODELS = {
     "hybrid_bm25_rerank": ("BAAI/bge-reranker-v2-m3", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"),
     "hybrid_bm25_rerank_gte": ("Alibaba-NLP/gte-multilingual-reranker-base", "9ba3cad4568fc0c9299265c963d1eb11df23840d"),
 }
-MODES = ("vector", "hybrid", "bm25", "hybrid_bm25") + tuple(RERANK_MODELS)
+# Step 22: the bge cross-encoder of hybrid_bm25_rerank on the top 20 vector results, once vector search led.
+VECTOR_RERANK = "vector_rerank"
+VECTOR_RERANK_MODEL = "hybrid_bm25_rerank"  # the rerank mode whose model it uses
+MODES = ("vector", "hybrid", "bm25", "hybrid_bm25") + tuple(RERANK_MODELS) + (VECTOR_RERANK,)
 RRF_K = 60
 CANDIDATES = 30  # chunks per side before fusion
 RERANK_CANDIDATES = 20  # hybrid_bm25 chunks the reranker reorders
@@ -162,6 +165,8 @@ def search(
         return _hybrid_bm25(query, q_vec, top_k)
     if mode in RERANK_MODELS:
         return rerank(query, _hybrid_bm25(query, q_vec, RERANK_CANDIDATES), mode)[:top_k]
+    if mode == VECTOR_RERANK:
+        return rerank(query, search(query, "vector", RERANK_CANDIDATES, q_vec), VECTOR_RERANK_MODEL)[:top_k]
     with get_conn() as conn:
         if mode == "vector":
             rows = conn.execute(

@@ -89,6 +89,24 @@ def test_rerank_embeds_only_without_a_saved_vector(mode, monkeypatch, candidates
     search_module.embed_query.assert_called_once()
 
 
+def test_vector_rerank_reorders_the_top_20_vector_results_with_the_bge_model(monkeypatch):
+    seen = {}
+    real_search = search_module.search
+
+    def fake_search(query, mode="hybrid", top_k=5, query_vector=None):
+        if mode == "vector":
+            seen["vector"] = (top_k, query_vector)
+            return [chunk(i) for i in range(1, 6)]
+        return real_search(query, mode, top_k, query_vector)
+
+    monkeypatch.setattr(search_module, "search", fake_search)
+    calls = use_scores(monkeypatch, {1: 0.1, 2: 0.9, 3: 0.5, 4: 0.7, 5: 0.2})
+    out = real_search("spørsmål", "vector_rerank", top_k=3, query_vector=[0.1])
+    assert [c.id for c in out] == [2, 4, 3]
+    assert seen["vector"] == (search_module.RERANK_CANDIDATES, [0.1])
+    assert calls[0][0] == "hybrid_bm25_rerank"
+
+
 def test_importing_search_does_not_import_torch():
     import sys
 

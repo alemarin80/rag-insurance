@@ -10,9 +10,11 @@ metadata, and embeddings in the `chunks` table (with a generated Norwegian
 Usage:
     python -m src.ingestion.ingest
     python -m src.ingestion.ingest --contexts   # embed and index context + chunk text (step 7)
+    python -m src.ingestion.ingest --chunk-size 600 --overlap 100   # step 22 experiments, local database only
 """
 
 import argparse
+import json
 import re
 import time
 from bisect import bisect_right
@@ -32,16 +34,19 @@ CHUNKING = "sentences-1200-200"  # logged with each run; earlier runs cut every 
 DEDUP = "identical-text-1"  # logged with each run; earlier runs stored identical chunks more than once
 BATCH = 50
 BATCH_PAUSE = 35  # seconds; the free tier embeds at most 100 texts per minute
+# Step 22: chunk vectors by text, so switching chunk sizes back and forth doesn't embed the same text twice.
+# Local only (git-ignored); each line holds the model and dimension it was made with.
+VECTOR_CACHE = Path("data/chunk_vectors.local.jsonl")
 
-def chunk_text(text: str) -> list[str]:
+def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
     text = " ".join(text.split())
     if not text:
         return []
     chunks, start = [], 0
     while start < len(text):
-        end = start + CHUNK_SIZE
+        end = start + size
         chunks.append(text[start:end])
-        start += CHUNK_SIZE - CHUNK_OVERLAP
+        start += size - overlap
     return chunks
 
 # Sentence splitting, from an audit of the 5 policy PDFs (docs/specs/step02b-sentence-chunking.md).
@@ -103,12 +108,12 @@ def _joined(sentences: list[int], parts: list[str]) -> int:
     return sum(len(parts[i]) for i in sentences) + max(len(sentences) - 1, 0)
 
 
-def chunk_sentences(sentences: list[str]) -> list[tuple[int, str]]:
+def chunk_sentences(sentences: list[str], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[tuple[int, str]]:
     """Group sentences into chunks. Return (index of the first sentence, text) per chunk.
 
-    Sentences are added until the next one would pass CHUNK_SIZE. The next chunk
-    starts with the last sentences of the previous one, up to CHUNK_OVERLAP characters.
-    A sentence longer than CHUNK_SIZE is cut by characters.
+    Sentences are added until the next one would pass `size`. The next chunk
+    starts with the last sentences of the previous one, up to `overlap` characters.
+    A sentence longer than `size` is cut by characters.
     """
     chunks: list[tuple[int, str]] = []
     current: list[int] = []
@@ -118,19 +123,19 @@ def chunk_sentences(sentences: list[str]) -> list[tuple[int, str]]:
             chunks.append((current[0], " ".join(sentences[i] for i in current)))
 
     for i, sentence in enumerate(sentences):
-        if len(sentence) > CHUNK_SIZE:
+        if len(sentence) > size:
             flush()
             current = []
-            chunks += [(i, piece) for piece in chunk_text(sentence)]
+            chunks += [(i, piece) for piece in chunk_text(sentence, size, overlap)]
             continue
-        if current and _joined(current + [i], sentences) > CHUNK_SIZE:
+        if current and _joined(current + [i], sentences) > size:
             flush()
             tail: list[int] = []
             for j in reversed(current):
-                if _joined([j, *tail], sentences) > CHUNK_OVERLAP:
+                if _joined([j, *tail], sentences) > overlap:
                     break
                 tail.insert(0, j)
-            while tail and _joined([*tail, i], sentences) > CHUNK_SIZE:
+            while tail and _joined([*tail, i], sentences) > size:
                 tail.pop(0)
             current = tail
         current.append(i)
@@ -138,7 +143,7 @@ def chunk_sentences(sentences: list[str]) -> list[tuple[int, str]]:
     return chunks
 
 
-def chunk_document(pages: list[str]) -> list[tuple[int, str]]:
+def chunk_document(pages: list[str], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[tuple[int, str]]:
     """Return (page_number, content) per chunk. A chunk is cited by the page where it starts."""
     texts = [" ".join(p.split()) for p in pages]
     starts, pos = [], 0
@@ -153,16 +158,16 @@ def chunk_document(pages: list[str]) -> list[tuple[int, str]]:
         offsets.append(pos)
         pos += len(s)
     out = []
-    for first, content in chunk_sentences(sentences):
+    for first, content in chunk_sentences(sentences, size, overlap):
         out.append((bisect_right(starts, offsets[first]), content))
     return out
 
 
-def build_rows(pdfs: list[Path]) -> list[tuple[str, int, int, str]]:
+def build_rows(pdfs: list[Path], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[tuple[str, int, int, str]]:
     """Return (doc_name, page_number, chunk_index, content) for every chunk."""
     rows = []
     for pdf in pdfs:
-        for c_idx, (page, chunk) in enumerate(chunk_document(document_pages(pdf))):
+        for c_idx, (page, chunk) in enumerate(chunk_document(document_pages(pdf), size, overlap)):
             rows.append((pdf.name, page, c_idx, chunk))
     return rows
 
@@ -210,8 +215,30 @@ def vectors_for(texts: list[str], existing: dict[str, list[float]], embed, pause
     return [existing[t] if t in existing else fresh[t] for t in texts]
 
 
+def cached_vectors(path: Path | None = None) -> dict[str, list[float]]:
+    """Return {content: embedding} from the local cache, for the current model and dimension only."""
+    path = path or VECTOR_CACHE
+    if not path.exists():
+        return {}
+    rows = (json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+    return {r["content"]: r["vector"] for r in rows if (r["model"], r["dim"]) == (EMBED_MODEL, EMBED_DIM)}
+
+
+def cache_vectors(vectors: dict[str, list[float]], path: Path | None = None) -> None:
+    """Append the vectors the cache doesn't hold yet."""
+    path = path or VECTOR_CACHE
+    have = cached_vectors(path)
+    new = {t: v for t, v in vectors.items() if t not in have}
+    if new:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            for t, v in new.items():
+                f.write(json.dumps({"model": EMBED_MODEL, "dim": EMBED_DIM, "content": t, "vector": v}, ensure_ascii=False) + "\n")
+
+
 def ingest_policies(
-    pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE, existing=None, contexts: dict[str, str] | None = None
+    pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE, existing=None, contexts: dict[str, str] | None = None,
+    size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP,
 ):
     """Rebuild the chunks table. All embeddings are known before the table changes.
 
@@ -219,17 +246,23 @@ def ingest_policies(
     context + content, all texts in one pass, and the context is stored. Every chunk
     needs a context then; otherwise nothing changes. Without contexts, chunks are
     embedded from the content alone and stored with context NULL.
+
+    `size` and `overlap` set the chunk length (step 22). Without contexts and without `existing`,
+    vectors are also read from and written to the local cache, so earlier sizes need no new embedding.
     """
     embed = embed or embed_batch
     init_schema()
     pdfs = sorted(pdf_dir.glob("*.pdf"))
     assert pdfs, f"No PDFs found in {pdf_dir}"
-    all_rows = build_rows(pdfs)
+    if contexts is not None and (size, overlap) != (CHUNK_SIZE, CHUNK_OVERLAP):
+        raise SystemExit("Contexts exist only for the default chunk size.")
+    all_rows = build_rows(pdfs, size, overlap)
     rows = merge_chunks(all_rows)
-    print(f"{len(all_rows)} chunks, {len(rows)} after storing identical texts once")
+    print(f"{len(all_rows)} chunks of up to {size} characters ({overlap} overlap), {len(rows)} after storing identical texts once")
+    use_cache = contexts is None and existing is None
     if contexts is None:
         ctxs: list[str | None] = [None] * len(rows)
-        have = current_vectors() if existing is None else existing
+        have = {**cached_vectors(), **current_vectors()} if existing is None else existing
     else:
         ctxs = [contexts.get(chunk_key(r[3])) for r in rows]
         missing = sum(not c for c in ctxs)
@@ -237,6 +270,8 @@ def ingest_policies(
             raise SystemExit(f"{missing} of {len(rows)} chunks have no context. Run: python -m src.ingestion.contexts generate")
         have = {}  # old vectors come from the content alone, so none can be reused
     vecs = vectors_for([indexed_text(c, r[3]) for r, c in zip(rows, ctxs)], have, embed, pause)
+    if use_cache:
+        cache_vectors({**have, **{r[3]: v for r, v in zip(rows, vecs)}})
     with get_conn() as conn, conn.transaction():
         conn.execute("TRUNCATE TABLE chunks RESTART IDENTITY;")
         with conn.cursor() as cur:
@@ -252,5 +287,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Rebuild the chunks table from the policy PDFs.")
     parser.add_argument("--contexts", nargs="?", const=CONTEXTS_PATH, type=Path, metavar="FILE",
                         help=f"embed context + chunk text, contexts read from FILE (default {CONTEXTS_PATH})")
+    parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE, help=f"maximum chunk length in characters (default {CHUNK_SIZE})")
+    parser.add_argument("--overlap", type=int, default=CHUNK_OVERLAP, help=f"overlap between chunks in characters (default {CHUNK_OVERLAP})")
     args = parser.parse_args()
-    ingest_policies(contexts=load_contexts(args.contexts) if args.contexts else None)
+    if not 0 <= args.overlap < args.chunk_size:
+        parser.error("--overlap must be at least 0 and smaller than --chunk-size")
+    ingest_policies(contexts=load_contexts(args.contexts) if args.contexts else None,
+                    size=args.chunk_size, overlap=args.overlap)

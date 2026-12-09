@@ -1,0 +1,461 @@
+[
+ {
+  "id": "t051",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t052",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t053",
+  "decision": "fix",
+  "reworded": "Er det noe av bagasjen min på reisen som ikke dekkes av forsikringen?",
+  "answers": [
+   "Motorkjøretøy og campingvogn/tilhenger samt utstyr til dette"
+  ],
+  "drop_reason": null,
+  "note": "answer was just a heading"
+ },
+ {
+  "id": "t054",
+  "decision": "fix",
+  "reworded": "Får jeg dekket reise- og oppholdskostnader når jeg må gjenskape tapte notater og bilder etter en skade?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t055",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "too vague: chunk lacks context for which coverage the 300 000 cap applies to",
+  "note": null
+ },
+ {
+  "id": "t056",
+  "decision": "fix",
+  "reworded": "Er jeg dekket hvis modellflyet mitt skader noe eller noen?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "source is liability, not property"
+ },
+ {
+  "id": "t057",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t058",
+  "decision": "fix",
+  "reworded": "Hvor mye dekkes per tvist dersom minst tre personer står sammen på min side?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t059",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t060",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t061",
+  "decision": "fix",
+  "reworded": "Når regnes den endelige utbetalingen ut, og hvor mye får voksne og barn ved full varig invaliditet etter en bilulykke?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t062",
+  "decision": "fix",
+  "reworded": "Hva skjer med erstatningen hvis den stjålne bilen blir funnet før pengene er utbetalt, og når har jeg krav på ny bil hvis en nesten ny bil blir totalskadet?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t063",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Sikrede skal informere selskapet om hvilke utgifter som er påløpt under eventuell behandling i særdomstol",
+   "Skader som direkte skyldes naturulykke som skred, storm, flom, stormflo, flodbølge, meteorittnedslag, jordskjelv eller vulkanutbrudd"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t064",
+  "decision": "fix",
+  "reworded": "Hvor mye dekkes til advokathjelp for å få fjernet betalingsanmerkninger etter ID-tyveri, og hva regnes som ett skadetilfelle ved ID-tyveri?",
+  "answers": [
+   "Juridisk bistand i forbindelse med tvist for å få endret betalingsanmerkninger som er en direkte følge av identitetstyveriet dekkes også med inntil kr 1 000 000 kroner.",
+   "Enhver handling, eller flere gjentatte sammenhengende handlinger, som oppstår som følge av ett identitetstyveri er å betrakte som ett skadetilfelle."
+  ],
+  "drop_reason": null,
+  "note": "removed A/B refs; 300k cap unrelated to ID-tyveri"
+ },
+ {
+  "id": "t065",
+  "decision": "fix",
+  "reworded": "Hvem kan få dekket reisen for å følge kisten hjem hvis jeg dør på ferie, og hvem kan få kompensasjon når reisen må avbrytes?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "removed A/B refs"
+ },
+ {
+  "id": "t066",
+  "decision": "fix",
+  "reworded": "Hvor mye kan jeg maks få dekket i en rettstvist, og hvor mye dekkes hvis saken bare går i forliksrådet?",
+  "answers": [
+   "Samlet erstatning ved hver tvist er begrenset til sikredes økonomiske interesse, oppad begrenset til 100 000 kroner",
+   "Saker som behandles i forliksrådet eller jordskifteretten dekkes med inntil 25 000 kroner."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t067",
+  "decision": "fix",
+  "reworded": "Når i tid må en konflikt ha oppstått for at rettshjelpen skal gjelde, og hvilke tvister er unntatt fra dekning?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "answer 2 is an exclusion"
+ },
+ {
+  "id": "t068",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "I erstatningsoppgjøret fratrekkes egenandelen som framgår av forsikringsbeviset eller vilkårene.",
+   "Skade på platetopp for komfyr for innbygging."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t069",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Til fradrag kommer enhver form for erstatning for husleietap, samt innsparte utgifter.",
+   "Personskade, det vil si død, skade eller sykdom som er påført en person."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t070",
+  "decision": "fix",
+  "reworded": "Er jeg dekket både for erstatningsansvar og rettshjelp når jeg bruker el-sykkel, og hvor fort kan den gå?",
+  "answers": [
+   "El-sykkel som ikke kan oppnå hastighet over 25 km/t",
+   "El-sykkel som ikke kan oppnå hastighet over 25 km/t"
+  ],
+  "drop_reason": null,
+  "note": "meta 'begge avsnittene' removed"
+ },
+ {
+  "id": "t071",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t072",
+  "decision": "fix",
+  "reworded": "Dekkes advokatutgifter i en tvist etter at jeg har solgt huset, og er tvister om eiendom i utlandet dekket?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "removed A/B refs"
+ },
+ {
+  "id": "t073",
+  "decision": "fix",
+  "reworded": "Er knust glass i dører og vinduer dekket når jeg bor til leie, og på hvilke måter kan skaden bli erstattet?",
+  "answers": [
+   "Skaden kan erstattes på følgende måte: · reparasjon · gjenanskaffelse av tilsvarende, eller vesentlige tilsvarende, gjenstand · kontantoppgjør",
+   "Skade på glass i bygningens dører, vinduer og innvendige vegger i henhold til punkt 4.3"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t074",
+  "decision": "fix",
+  "reworded": "Er naturskade dekket, og hva følger med utover selve bygget for uthus og andre bygg enn bolighuset?",
+  "answers": [
+   "For øvrige bygninger omfattes kun utvendig vannbasseng, gjerde og flaggstang i tillegg til bygning.",
+   "Forsikringen omfatter naturskade."
+  ],
+  "drop_reason": null,
+  "note": "removed A/B refs"
+ },
+ {
+  "id": "t075",
+  "decision": "fix",
+  "reworded": "Må konflikten ha startet mens jeg hadde forsikringen for å få rettshjelp, og hva er maksbeløpet per sak?",
+  "answers": [
+   "Tvist som har oppstått mens forsikringen var i kraft.",
+   "Samlet erstatning ved hver tvist er begrenset til det laveste av sikredes økonomiske interesse eller 100 000 kroner"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t076",
+  "decision": "fix",
+  "reworded": "Hvor mye utbetales ved full varig invaliditet for voksne og barn etter en ulykke med bilen, og hvor mye dekkes maks per rettstvist?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "removed A/B refs"
+ },
+ {
+  "id": "t077",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Hvis bilen ikke har kommet til rette etter 21 dager, utgjør erstatningen det beløpet som det på skadedagen ville kostet å skaffe en bil i vesentlig samme stand",
+   "Ved tap eller skade på personlige eiendeler skal sikrede legge fram dokumentasjon på kjøpet."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t078",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t079",
+  "decision": "fix",
+  "reworded": "Hvilke behandlingsutgifter i Norden får jeg dekket etter en ulykke på reise, og hva betyr varig medisinsk invaliditet?",
+  "answers": [
+   "Følgende utgifter til nødvendig behandling i Norden erstattes inntil 2 år fra skadedagen:",
+   "Med varig medisinsk invaliditet menes skade på kroppen vurdert uavhengig av skadelidtes arbeidsevne."
+  ],
+  "drop_reason": null,
+  "note": "removed section refs"
+ },
+ {
+  "id": "t080",
+  "decision": "fix",
+  "reworded": "Hva er det mest selskapet betaler i en rettssak når kostnadene ikke er godkjent på forhånd, og hva må jeg si fra om når saken går i en særdomstol eller gjelder en klage på et offentlig vedtak?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t081",
+  "decision": "fix",
+  "reworded": "Hvilke skader dekker ansvarsforsikringen, for eksempel på personer og ting, og hvilke typer ansvar er unntatt?",
+  "answers": [
+   "Personskade, det vil si død, skade eller sykdom som er påført en person.",
+   "Ansvar som bygger på tilsagn, avtale, kontrakt eller garanti."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t082",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t083",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t084",
+  "decision": "fix",
+  "reworded": "Hvor mye dekkes maks for skade på andres ting per skadetilfelle, og hvor mye kan jeg få dekket i en rettstvist?",
+  "answers": [
+   "Tingskade med inntil 100 000 000 kroner per skadetilfelle.",
+   "Samlet erstatning ved hver tvist er begrenset til sikredes økonomiske interesse, oppad begrenset til 100 000 kroner"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t085",
+  "decision": "fix",
+  "reworded": "Hva regnes som en del av bilen i forsikringen, og hvor raskt må jeg klage hvis verkstedet har gjort feil på reparasjonen?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t086",
+  "decision": "fix",
+  "reworded": "Dekker rettshjelpen i begge bilforsikringene tvister som har med jobben min å gjøre?",
+  "answers": [
+   "Tvist som har sammenheng med sikredes yrke eller erverv.",
+   "Tvist som har sammenheng med sikredes yrke eller erverv."
+  ],
+  "drop_reason": null,
+  "note": "refocused on shared exclusion"
+ },
+ {
+  "id": "t087",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "chunks address different naturskade points; no real comparison",
+  "note": null
+ },
+ {
+  "id": "t088",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "second chunk only references term codes; no household definition to compare",
+  "note": null
+ },
+ {
+  "id": "t089",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated topics (passenger accident vs vehicle/equipment); heading-only answers",
+  "note": null
+ },
+ {
+  "id": "t090",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated topics (recovered stolen car vs legal-aid cap)",
+  "note": null
+ },
+ {
+  "id": "t091",
+  "decision": "fix",
+  "reworded": "Er det forskjell på hva naturskadedekningen omfatter for uthus og andre bygninger enn bolighuset i de to forsikringene?",
+  "answers": [
+   "For øvrige bygninger omfattes kun utvendig vannbasseng, gjerde og flaggstang i tillegg til bygning.",
+   "For øvrige bygninger omfattes kun utvendig vannbasseng, gjerde og flaggstang i tillegg til bygning."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t092",
+  "decision": "fix",
+  "reworded": "Hvor mye av advokatregningen må jeg betale selv, og hvem kan vurdere om advokatkostnadene er rimelige?",
+  "answers": [
+   "I tillegg må sikrede selv betale 20 prosent av utgifter til advokat og sakkyndig bistand.",
+   "Spørsmål om utgiftenes rimelighet kan forelegges for Den Norske Advokatforening."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t093",
+  "decision": "fix",
+  "reworded": "Hva regnes som en tvist i rettshjelpen, og dekkes en konflikt som startet før jeg tegnet forsikringen?",
+  "answers": [
+   "Med tvist menes at et krav er framsatt og helt eller delvis bestridt.",
+   "Rettshjelpsutgifter dekkes ikke dersom tvistegrunnlaget forelå ved forsikringens ikrafttreden."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t094",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated topics (total loss vs liability)",
+  "note": null
+ },
+ {
+  "id": "t095",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated topics (who/where covered vs valuation of jewelry)",
+  "note": null
+ },
+ {
+  "id": "t096",
+  "decision": "fix",
+  "reworded": "Er biler og båter med i naturskadedekningen, og hvilke naturulykker dekkes?",
+  "answers": [
+   "motorvogn og tilhenger til bil, luftfartøy, skip og småbåter og gjenstander i disse",
+   "Skader som direkte skyldes naturulykke som skred, storm, flom, stormflo, flodbølge, meteorittnedslag, jordskjelv eller vulkanutbrudd"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t097",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated topics (expense reporting vs dispute exclusions); weak answers",
+  "note": null
+ },
+ {
+  "id": "t098",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "t099",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated topics (car items vs lawnmowers in contents insurance)",
+  "note": null
+ },
+ {
+  "id": "t100",
+  "decision": "fix",
+  "reworded": "Dekker begge forsikringene erstatningsansvaret mitt hvis jeg skader noe eller noen, og finnes det viktige begrensninger?",
+  "answers": [
+   "Sikredes rettslige erstatningsansvar for skade",
+   "Sikredes rettslige erstatningsansvar for skade"
+  ],
+  "drop_reason": null,
+  "note": null
+ }
+]

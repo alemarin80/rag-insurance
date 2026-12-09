@@ -1,0 +1,471 @@
+[
+ {
+  "id": "d101",
+  "decision": "fix",
+  "reworded": "Mister jeg erstatningen hvis bilen min er tunet uten godkjenning, og hvor finner jeg egenandelen ved kaskoskade?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "garbled question"
+ },
+ {
+  "id": "d102",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d103",
+  "decision": "fix",
+  "reworded": "Hvor mye får jeg dekket hvis noe blir stjålet fra en butikk, skole eller et treningssenter, og dekker forsikringen reparasjon av mobilen hvis den knuses?",
+  "answers": [
+   "Tyveri fra rom i bygning med alminnelig adgang (butikk, ventehall, skole, treningssenter, fellesrom ol), erstattes med inntil 40 000 kroner.",
+   "Reparasjon av mobiltelefon ved fysisk skade når dette skyldes en tilfeldig og plutselig ytre hendelse."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d104",
+  "decision": "fix",
+  "reworded": "Hva slags bekreftelse fra lege trenger jeg hvis jeg må avbryte reisen, og hvor mye får jeg dekket per dag for dagene jeg ikke fikk brukt?",
+  "answers": [
+   "Ved avbrutt reise, hjemtransport, ledsagelse og sengeleie skal det foreligge skriftlig bekreftelse fra behandlende lege på stedet.",
+   "Det erstattes inntil 2 000 kroner per person per døgn inntil reisens pris."
+  ],
+  "drop_reason": null,
+  "note": "answer 1 was unrelated"
+ },
+ {
+  "id": "d105",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d106",
+  "decision": "fix",
+  "reworded": "Hva er kravet for at garantien på 8 år for reparasjon av bilen skal gjelde, og hvor mye dekkes hvis jeg fyller feil drivstoff?",
+  "answers": [
+   "Garantien gjelder når skaden er reparert på et av Fremtind sine avtaleverksteder.",
+   "Ved feilfylling av drivstoff erstattes tømming og rens av drivstofftank inntil 10 000 kroner"
+  ],
+  "drop_reason": null,
+  "note": "A/B artifacts; answer 1 not verbatim"
+ },
+ {
+  "id": "d107",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d108",
+  "decision": "fix",
+  "reworded": "Må jeg betale egenandel for hjelp ved ID-tyveri, og får jeg juridisk hjelp hvis identiteten min blir stjålet?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d109",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Erstatningen er inntil 5 000 kroner per skadetilfelle.",
+   "Erstatning utbetales etter dokumenterte utgifter"
+  ],
+  "drop_reason": null,
+  "note": "trailing period not in source"
+ },
+ {
+  "id": "d110",
+  "decision": "fix",
+  "reworded": "Hvor mye av utgiftene til sakkyndige dekkes når jeg havner i en tvist, og hvor stor egenandel må jeg betale?",
+  "answers": [
+   "Utgifter til sakkyndige som ikke er oppnevnt av retten dekkes med inntil 20% av den totale forsikringssum.",
+   "Egenandelen fremgår av forsikringsbeviset. I tillegg må sikrede selv betale 20 prosent av utgifter til advokat og sakkyndig bistand."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d111",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d112",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "chunk 1 has only a heading (ID-theft duties list missing); both asked parts are in chunk 2 only",
+  "note": null
+ },
+ {
+  "id": "d113",
+  "decision": "fix",
+  "reworded": "Hvilke yrker regnes for å ha økt fare for ulykker, og hva regnes som en ulykkesskade som gir rett til erstatning ved død eller invaliditet?",
+  "answers": null,
+  "drop_reason": null,
+  "note": "A/B artifacts"
+ },
+ {
+  "id": "d114",
+  "decision": "fix",
+  "reworded": "Regnes en registrert partner som ektefelle, og hvordan fastsettes graden av varig medisinsk invaliditet?",
+  "answers": [
+   "Registrert partner i henhold til lov om partnerskap av 30. april 1993 nr 40 er likestilt med ektefelle.",
+   "Vurderingen skal være rent tabellarisk."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d115",
+  "decision": "fix",
+  "reworded": "Hvilke skader på bilen dekker kaskoforsikringen, og hvor mye får jeg for personlige ting som blir borte fra bobilen?",
+  "answers": [
+   "Sammenstøt, utforkjøring, velting, feilfylling av drivstoff eller annen skade som følge av en tilfeldig, plutselig ytre påvirkning.",
+   "Personlige eiendeler i bobilen inntil 40 000 kroner, maksimalt 10 000 kroner per gjenstand."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d116",
+  "decision": "fix",
+  "reworded": "Er ting jeg har på et eksternt lager forsikret, og hvor mye får jeg hvis noe blir stjålet fra en container jeg leier et annet sted enn hjemme?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d117",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d118",
+  "decision": "fix",
+  "reworded": "Hvor mye må jeg selv betale av advokatutgiftene ved en tvist, og hvilken egenandel trekkes hvis flere av tingene mine skades i samme hendelse?",
+  "answers": [
+   "I tillegg må sikrede selv betale 20 prosent av utgifter til advokat og sakkyndig bistand.",
+   "Har sikrede flere forsikrede ting som er berørt ved en og samme hendelse, trekkes kun den høyeste egenandelen."
+  ],
+  "drop_reason": null,
+  "note": "original answers did not address multi-item part / chunk1 not needed"
+ },
+ {
+  "id": "d119",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Samlet erstatning ved hver tvist er begrenset til sikredes økonomiske interesse, oppad begrenset til 100 000 kroner, selv om det er flere parter på sikredes side.",
+   "Rimelige og nødvendige utgifter til tvist som hører inn under de alminnelige domstoler, jf. domstolloven § 1, eller jordskifteretten."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d120",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d121",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Original billetter/leiekontrakt inkludert bekreftelse på at disse er betalt",
+   "Akutt alvorlig sykdom, akutt forverring av sykdom, akutt forverring av kronisk sykdom, ulykkesskade eller dødsfall"
+  ],
+  "drop_reason": null,
+  "note": "answer 2 was a heading only"
+ },
+ {
+  "id": "d122",
+  "decision": "fix",
+  "reworded": "Hvor gjelder rettshjelpen for innbo og hus, og får jeg dekket en tvist med det offentlige om et vedtak?",
+  "answers": [
+   "Innbo, hus og fritidshus: Forsikringen gjelder på avtalt forsikringssted.",
+   "Tvist som gjelder offentlig forvaltningsvedtak. Likevel erstattes utgifter ved søksmål når den administrative klagemulighet er fullt utnyttet."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d123",
+  "decision": "fix",
+  "reworded": "Hva dekkes når skaden på bilen kan repareres, og mister jeg erstatningen hvis bilen er bygget om uten at Statens vegvesen har godkjent det?",
+  "answers": [
+   "Hvis skaden kan repareres, erstattes utgiftene til reparasjon.",
+   "Erstatningen faller bort jf. fal. § 4-6 ved følgende endringer Ø hvis bilen er trimmet, tunet eller ombygget og dette ikke er godkjent av Statens vegvesen."
+  ],
+  "drop_reason": null,
+  "note": "A/B artifacts; answer 1 not verbatim"
+ },
+ {
+  "id": "d124",
+  "decision": "fix",
+  "reworded": "Er yrkesskade med i forsikringen, og må jeg betale egenandel eller er det et tak på erstatningen?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d125",
+  "decision": "fix",
+  "reworded": "Hva dekkes ekstra når jeg leier leilighet eller bor i borettslag, og hva dekkes ved innbrudd og hærverk hjemme?",
+  "answers": [
+   "Varmepumper (luft-luft) og fastmontert kjøleaggregat.",
+   "Tyveri fra bygning samt hærverk ved tyveri eller ved ulovlig inntrengning i bygning."
+  ],
+  "drop_reason": null,
+  "note": "A/B artifacts"
+ },
+ {
+  "id": "d126",
+  "decision": "fix",
+  "reworded": "Kan jeg avbestille reisen hvis det blir vannskade eller innbrudd hjemme, og hvor mye dekkes hvis jeg skader en tann når jeg spiser på ferie?",
+  "answers": [
+   "Brann-, innbrudd-, vann- eller naturskade i sikredes bolig eller forretning som gjør det nødvendig at sikrede må være tilstede",
+   "Tannskader ved spising eller akutt uventet tannsykdom med inntil 1 000 kroner per skadetilfelle"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d127",
+  "decision": "fix",
+  "reworded": "Får jeg dekket utgifter i en sak om et offentlig vedtak, og når betaler forsikringen for vitner?",
+  "answers": [
+   "Likevel erstattes utgifter ved søksmål når den administrative klagemulighet er fullt utnyttet. I tilknytning til søksmål er enhver utgift pådratt under forvaltningsbehandling unntatt fra dekning.",
+   "Utgifter til vitner erstattes bare ved hovedforhandling og bevisopptak."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d128",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d129",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d130",
+  "decision": "fix",
+  "reworded": "Dekker rettshjelpen tvister om bilen min, og hva er det meste jeg kan få utbetalt per tvist?",
+  "answers": [
+   "dekkes ikke tvister som eier fører eller bruker eller tvister som ellers gjelder · Motorkjøretøy",
+   "Samlet erstatning ved hver tvist er begrenset til sikredes økonomiske interesse, oppad begrenset til 100 000 kroner, selv om det er flere parter på sikredes side."
+  ],
+  "drop_reason": null,
+  "note": "answer 1 was a cut-off exclusion"
+ },
+ {
+  "id": "d131",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "duplicate of d135 (same chunks/answers, bil ansvar vs kasko egenandel)",
+  "note": null
+ },
+ {
+  "id": "d132",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d133",
+  "decision": "fix",
+  "reworded": "Hvilke særskilte egenandeler gjelder i de to innboforsikringene, for eksempel for yrkesskade og mobiltelefon?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d134",
+  "decision": "fix",
+  "reworded": "Trekkes flere egenandeler hvis én skade rammes av flere regler, og hva kan jeg gjøre for å slippe egenandel ved skader fra regnvann?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d135",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d136",
+  "decision": "fix",
+  "reworded": "Hvis noe som er stjålet blir funnet etter at jeg har fått erstatning, kan jeg få det tilbake, og må jeg da betale pengene tilbake?",
+  "answers": [
+   "Kommer gjenstander til rette etter at erstatning er utbetalt, har sikrede rett til å kjøpe gjenstanden tilbake fra selskapet.",
+   "Kommer gjenstander til rette etter at erstatning er utbetalt, har sikrede rett til å kjøpe gjenstanden tilbake fra selskapet."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d137",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated chunks (natural-damage land limit vs innbo replacement price); no sensible comparison",
+  "note": null
+ },
+ {
+  "id": "d138",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated chunks (bonus vs repair parts/guarantee); answers do not answer question",
+  "note": null
+ },
+ {
+  "id": "d139",
+  "decision": "fix",
+  "reworded": "Dekker rettshjelpen en tvist om et kjøretøy jeg har solgt, og hva om tvisten oppstår mens forsikringen gjelder?",
+  "answers": [
+   "Dersom sikredes kjøretøy/fritidsbåt er solgt, og forsikringen opphørte i forbindelse med salget, erstattes likevel tvist hvor sikrede er part i egenskap av tidligere eier/rettighetshaver.",
+   "Rettshjelpsforsikringen gjelder tvister som oppstår mens forsikringen er i kraft."
+  ],
+  "drop_reason": null,
+  "note": "answer 1 was \"Omfattes:\""
+ },
+ {
+  "id": "d140",
+  "decision": "fix",
+  "reworded": "Hvor mye dekker de to forsikringene ved tyveri fra lager eller container et annet sted enn hjemme, og hvilke ting dekkes ikke da?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d141",
+  "decision": "fix",
+  "reworded": "Hvor mye får jeg dekket hvis noe blir stjålet fra boden min, i den ene forsikringen sammenlignet med den andre?",
+  "answers": [
+   "Tyveri fra egen bod med adgang fra fellesareal er erstatningen begrenset til 350 000 kroner.",
+   "Tyveri fra egen bod med adgang fra fellesareal er erstatningen begrenset til 100 000 kroner."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d142",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated chunks (bonus table vs repair guarantee); answers do not match question",
+  "note": null
+ },
+ {
+  "id": "d143",
+  "decision": "fix",
+  "reworded": "Dekker begge forsikringene saksomkostninger jeg blir dømt til å betale, og hva skjer hvis jeg selv får tilkjent saksomkostninger?",
+  "answers": [
+   "Idømte sakskostnader erstattes i første instans. · Tilkjente sakskostnader går til fradrag.",
+   "Idømte sakskostnader erstattes i første instans. · Tilkjente sakskostnader går til fradrag."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d144",
+  "decision": "fix",
+  "reworded": "Dekker rettshjelpen tvister om eiendommen jeg eier, også om eiendommen ligger utenfor Norden?",
+  "answers": [
+   "Hus- og fritidshusforsikring: Rettshjelpsforsikringen gjelder når sikrede er part i tvist i egenskap av personlig eier eller fester av den forsikrede eiendommen.",
+   "Tvist som gjelder fast eiendom utenfor Norden."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d145",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated chunks (liability for leisure vehicles vs innbo items covered)",
+  "note": null
+ },
+ {
+  "id": "d146",
+  "decision": "fix",
+  "reworded": "Når fastsettes den endelige erstatningen for varig invaliditet etter en ulykke i de to forsikringene?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d147",
+  "decision": "fix",
+  "reworded": "Trekkes det bare én egenandel når én hendelse rammer flere dekninger, både for bil og for innbo?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d148",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "unrelated chunks (car misfuelling vs travel luggage theft)",
+  "note": null
+ },
+ {
+  "id": "d149",
+  "decision": "fix",
+  "reworded": "Hvordan skiller de to forsikringene seg når det gjelder trekk for alder og slitasje når noe skal erstattes?",
+  "answers": [
+   "Er verdiforringelsen mindre enn 1/3 av gjenanskaffelseprisen, gjøres det likevel ikke fradrag.",
+   "Er verdiforringelsen mindre enn 1/3 av gjenanskaffelsesprisen, gjøres det likevel ikke fradrag."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d150",
+  "decision": "fix",
+  "reworded": "Hvor gjelder forsikringen når tingene mine er midlertidig borte fra hjemmet, og hvor gjelder rettshjelpen når jeg er på reise?",
+  "answers": [
+   "For ting som midlertidig, inntil 3 år, befinner seg utenfor forsikringsstedet.",
+   "Reise: Forsikringen gjelder på reiser utenfor Norden."
+  ],
+  "drop_reason": null,
+  "note": null
+ }
+]

@@ -1,0 +1,8 @@
+You write questions for a Norwegian insurance search benchmark. For each task you get an anchor excerpt A and up to 5 candidate excerpts.
+Kind "pair": all excerpts come from the same policy. Pick ONE candidate B so that A and B together answer ONE point a customer would ask about, where the full answer needs BOTH excerpts (not two questions glued together, and not answerable from A or B alone).
+Kind "compare": candidates come from another policy of the same product family. Pick ONE candidate B that covers the SAME point as A, so the question compares how the two policies treat it.
+Then write: "question": one clear question in plain everyday Norwegian, as a customer would ask it, never repeating 4 or more words in a row from any excerpt; "answers": [answer from A, answer from B], each copied character for character from its own excerpt, at most 200 characters, the shortest span that marks the answer.
+If no candidate gives a good question, skip the task. Quality matters more than count: skip rather than force.
+Do not use any tools. Reply with JSON Lines only, one object per task in order:
+{"task": ..., "partner": n, "question": ..., "answers": [..., ...]} or {"task": ..., "skip": true, "reason": ...}. No other text.
+

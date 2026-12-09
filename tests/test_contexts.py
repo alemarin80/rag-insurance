@@ -194,7 +194,7 @@ def fake_ingest(monkeypatch, tmp_path):
     conn = FakeConn()
     monkeypatch.setattr(ingest, "get_conn", lambda: conn)
     monkeypatch.setattr(ingest, "init_schema", lambda: None)
-    monkeypatch.setattr(ingest, "build_rows", lambda pdfs: [("x.pdf", 1, 0, "Tekst en."), ("x.pdf", 1, 1, "Tekst to.")])
+    monkeypatch.setattr(ingest, "build_rows", lambda pdfs, *size_overlap: [("x.pdf", 1, 0, "Tekst en."), ("x.pdf", 1, 1, "Tekst to.")])
     return conn, tmp_path
 
 

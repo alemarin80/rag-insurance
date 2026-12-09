@@ -1,0 +1,426 @@
+[
+ {
+  "id": "d001",
+  "decision": "fix",
+  "reworded": "Frem til hvilken bilalder slipper jeg bonustap når bilen skades mens den står parkert?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d002",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d003",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d004",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d005",
+  "decision": "fix",
+  "reworded": "Får man erstatning hvis noen skader seg selv i et selvmordsforsøk?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d006",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d007",
+  "decision": "fix",
+  "reworded": "Hva skjer hvis risikoen endrer seg fra det som er avtalt og jeg ikke sier fra?",
+  "answers": [
+   "Hvis det ikke meldes ifra, kan erstatningen bli redusert eller falle bort"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d008",
+  "decision": "fix",
+  "reworded": "Må skaden ha blitt oppdaget mens forsikringen var aktiv for at ansvarsdekningen skal gjelde?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d009",
+  "decision": "fix",
+  "reworded": "Kan jeg slippe egenandelen hvis huset har grønt tak eller andre løsninger som samler opp vann?",
+  "answers": [
+   "Tiltak som gjør at egenandelen bortfaller er tilpassede løsninger for oppsamling av vann i tanker og magasiner, infiltrasjonsgrøfter og -dammer eller tak med beplanting (grønne tak)."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d010",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d011",
+  "decision": "fix",
+  "reworded": "Kan erstatningen for invaliditet bli over 100 prosent hvis flere kroppsdeler blir skadet i samme ulykke?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d012",
+  "decision": "fix",
+  "reworded": "Dekkes motorskade hvis bilen ble startet etter at jeg fylte feil drivstoff?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d013",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d014",
+  "decision": "fix",
+  "reworded": "Er tingene mine dekket hvis jeg bor midlertidig hos en venn i et annet nordisk land?",
+  "answers": [
+   "For ting som midlertidig, inntil 3 år, befinner seg utenfor forsikringsstedet."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d015",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d016",
+  "decision": "fix",
+  "reworded": "Hvor mye av forsikringssummen kan brukes på eksperter jeg selv henter inn i en rettstvist?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d017",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d018",
+  "decision": "fix",
+  "reworded": "Dekker rettshjelpen en tvist om en eiendom jeg eier i et land utenfor Norden?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d019",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Skade som skyldes dyr, insekter, bakterier, sopp, råte og lignende."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d020",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d021",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "I tilknytning til søksmål er enhver utgift pådratt under forvaltningsbehandling unntatt fra dekning."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d022",
+  "decision": "fix",
+  "reworded": "Får jeg dekket startleien på en leasingbil som blir totalskadet kort tid etter at den var ny?",
+  "answers": [
+   "Sikrede har rett til å få dekket startleie forholdsmessig neskrevet ut fra hvor mange måneder som er gjenstående av leieforholdet"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d023",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d024",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d025",
+  "decision": "fix",
+  "reworded": "Gjelder unntaket for ekstremsport og kampsport også når det er barn som skader seg?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d026",
+  "decision": "fix",
+  "reworded": "Hvor lenge er bilen forsikret etter at jeg har solgt den, hvis kjøperen ikke har ordnet egen forsikring?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d027",
+  "decision": "fix",
+  "reworded": "Hvor høyt kan forsikringsbeløpet bli i en rettstvist der vi er minst tre personer på samme side?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d028",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d029",
+  "decision": "fix",
+  "reworded": null,
+  "answers": [
+   "Utgifter til å bekjempe følgende insekter. · Veggedyr · Kakerlakker · Skjeggkre"
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d030",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d031",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d032",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "Duplicate of d030 (same rule, same answer text)",
+  "note": null
+ },
+ {
+  "id": "d033",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d034",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d035",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "Answer (2,000 kr per claim) belongs to a preceding unseen section; chunk does not answer the illness/home-travel question",
+  "note": null
+ },
+ {
+  "id": "d036",
+  "decision": "fix",
+  "reworded": "Hva kan skje med erstatningen hvis den skadde nekter å la seg undersøke av en nøytral lege?",
+  "answers": [
+   "Hvis skadelidte motsetter seg slik undersøkelse av uavhengig lege, kan det få betydning for selskapets plikt til å betale erstatning."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d037",
+  "decision": "fix",
+  "reworded": "Hvor mye øker egenandelen hvis en 20-åring krasjer bilen og vi ikke har oppgitt at unge sjåfører kjører den?",
+  "answers": [
+   "økes avtalt egenandel med 12 000 kroner."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d038",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d039",
+  "decision": "fix",
+  "reworded": "Gjelder de samme unntakene for juridisk hjelp ved ID-tyveri som for assistansen ved ID-tyveri?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d040",
+  "decision": "fix",
+  "reworded": "Hvis to forsikringer i ulike selskaper dekker det samme tapet, kan jeg selv velge hvilket selskap jeg bruker?",
+  "answers": [
+   "Er det flere forsikringer som dekker samme tap/skade, kan sikrede velge hvilket forsikringsselskap sikrede vil bruke inntil tapet er dekket."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d041",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d042",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d043",
+  "decision": "fix",
+  "reworded": "Finnes det et tak på hvor mye forsikringsselskapene til sammen betaler ut ved en stor naturkatastrofe?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d044",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d045",
+  "decision": "fix",
+  "reworded": "Hvor ser jeg hvor stor egenandelen er når jeg bruker rettshjelp?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d046",
+  "decision": "fix",
+  "reworded": "Hvor lenge kan jeg ha ubrukt bonus før den forsvinner?",
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d047",
+  "decision": "fix",
+  "reworded": "Får jeg hjelp til advokatutgifter hvis krangelen gjelder en eiendom jeg har som ikke er forsikret hos dere?",
+  "answers": [
+   "Tvist som gjelder annen eiendom enn den forsikrede eiendom eller det forsikrede objekt."
+  ],
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d048",
+  "decision": "keep",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": null,
+  "note": null
+ },
+ {
+  "id": "d049",
+  "decision": "drop",
+  "reworded": null,
+  "answers": null,
+  "drop_reason": "Chunk is an exclusion list without its section context; conflicts with mobile repair coverage in 4.8, question ambiguous",
+  "note": null
+ },
+ {
+  "id": "d050",
+  "decision": "fix",
+  "reworded": "Flyet ble forsinket så jeg må overnatte, og jeg får ikke tak i bagasjen. Hvor mye får jeg dekket til klær og toalettsaker?",
+  "answers": [
+   "Erstatningen er inntil 500 kroner per person dersom forsinkelsen medfører overnatting"
+  ],
+  "drop_reason": null,
+  "note": null
+ }
+]

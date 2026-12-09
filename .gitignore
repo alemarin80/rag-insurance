@@ -15,3 +15,5 @@ infra/**/*.tfstate.*
 infra/**/terraform.tfvars
 .neon
 node_modules/
+# Step 22: local cache of chunk vectors
+data/chunk_vectors.local.jsonl
