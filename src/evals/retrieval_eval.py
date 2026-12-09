@@ -3,8 +3,6 @@
 A retrieved chunk is correct if it contains the question's answer sentence,
 whichever document it comes from.
 
-Spec: docs/specs/step00-retrieval-eval.md
-
 Usage:
     python -m src.evals.retrieval_eval generate
     python -m src.evals.retrieval_eval check [--split test|dev|all]

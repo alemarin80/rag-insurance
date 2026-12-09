@@ -10,8 +10,6 @@ The scores are compared with the human grades, the quote_real and context_recall
 the first chunk that contains the answer sentence. gpt-5-nano grades. Ragas imports only when a run starts,
 so the tests and CI don't need it (pip install -r requirements-ragas.txt).
 
-Specs: docs/specs/step14-ragas.md, docs/specs/step14b-answer-relevancy.md
-
 Usage:
     python -m src.evals.ragas_eval run [--repeats 3] [--metrics NAME ...] [--answers RUN_ID] [--allow-dirty]
 """

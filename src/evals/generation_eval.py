@@ -4,8 +4,6 @@ Runs the answer pipeline (hybrid_bm25, top 5) on 20 questions (15 answerable, 5 
 checks every answer in code, collects human grades and optional LLM-judge grades,
 and reports the agreement. Queries use the saved embeddings in data/query_embeddings.jsonl.
 
-Spec: docs/specs/step06-generation-eval.md
-
 Usage:
     python -m src.evals.generation_eval questions
     python -m src.evals.generation_eval embed            # embeds the missing questions (Gemini free tier)

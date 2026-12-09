@@ -5,8 +5,6 @@ The input checks run on data/guardrail_eval.jsonl (40 items: normal, personal da
 injection, off-topic). No search and no generator call. Without --classifier the run is free.
 The output checks run on the saved answers of a generation run, with no API call.
 
-Spec: docs/specs/step13-guardrails.md
-
 Usage:
     python -m src.evals.guardrail_eval run [--classifier] [--allow-dirty] [--answers RUN_ID]
 """

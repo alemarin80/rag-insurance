@@ -49,7 +49,7 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
         start += size - overlap
     return chunks
 
-# Sentence splitting, from an audit of the 5 policy PDFs (docs/specs/step02b-sentence-chunking.md).
+# Sentence splitting, from an audit of the 5 policy PDFs.
 ABBREVIATIONS = {"jf", "nr", "pkt", "iht", "fal", "eks", "ca"}
 _END = re.compile(r"(?<=[.!?])\s+")
 _BULLET = re.compile(r"\s+(?=[•·]\s+[A-ZÆØÅ0-9])")

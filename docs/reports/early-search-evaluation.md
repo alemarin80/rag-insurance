@@ -1,12 +1,12 @@
-# Retrieval experiments
+# Early search evaluation (93 questions)
 
-This report explains how I compared search methods, what changed at each step, and which results held up on questions I saved for testing. Start with the [score history](#score-history) or the [final comparison](#final-scores-on-the-test-questions). See the [retrieval improvement plan](../plan.md) for the order of work and the [evaluation spec](../specs/step00-retrieval-eval.md) for how the question set was built.
+The first search experiments, on 93 generated questions (53 development and 25 test after review). Each question has one correct chunk, and many repeat the policy's own wording. The [search evaluation](search-evaluation.md) on 217 harder questions replaced this set; its results come first where the two disagree. The step numbers below (1 to 7) are the order in which the changes were tried. Start with the [score history](#score-history) or the [final comparison](#final-scores-on-the-test-questions).
 
 All numbers are scorer version 2 on the 53 `dev` questions. A difference is measurable only if its 95% bootstrap interval excludes 0.
 
-## BM25 word search (step 1)
+## 1. BM25 word search
 
-`bm25` is BM25 word search over the chunk text, using `bm25s` with a Norwegian stemmer, kept in memory ([spec](../specs/step01-bm25.md)). It replaces nothing: it is a new search method, scored on the starting chunks (209).
+`bm25` is BM25 word search over the chunk text, using `bm25s` with a Norwegian stemmer, kept in memory. It replaces nothing: it is a new search method, scored on the starting chunks (209).
 
 | Wording | `vector` | `bm25` | Difference (95% interval) |
 | :--- | ---: | ---: | :--- |
@@ -15,11 +15,11 @@ All numbers are scorer version 2 on the 53 `dev` questions. A difference is meas
 
 The copied words in the original questions favor `bm25`. On the reworded wording the two are level, but they miss different questions: 11 each in the top 5, only 4 the same. That is the case for combining them in step 4. See [Search methods compared](#search-methods-compared-starting-chunks) for the full tables.
 
-## Table-aware extraction (step 2a)
+## 2a. Table-aware extraction
 
 Step 2a fixed a bug: it changes what the chunks say, not how search works. It is scored to check that the fix did no harm; the scorer can't see its gain (see below). The README score history therefore shows steps 2a and 2b as one row.
 
-The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. Step 2a writes all 118 tables as `Omfattes: ... Omfattes ikke: ...` ([spec](../specs/step02a-table-extraction.md)). The chunking didn't change: still 209 chunks.
+The policies list what is covered and what isn't in two-column tables (`Omfattes` / `Omfattes ikke`). PyMuPDF's `get_text()` wrote the right column into the middle of the left one, so a chunk couldn't tell covered from excluded items. Step 2a writes all 118 tables as `Omfattes: ... Omfattes ikke: ...`. The chunking didn't change: still 209 chunks.
 
 The following table shows nDCG@5 on 53 `dev` questions, before and after:
 
@@ -32,9 +32,9 @@ The following table shows nDCG@5 on 53 `dev` questions, before and after:
 
 None of the 8 differences is measurable: every 95% interval includes 0. Retrieval scoring can't show the gain, because the answer sentence was in the chunk before too, only next to items from the other column. The gain should show in the answers, which step 6 measures.
 
-## Sentence chunking (step 2b)
+## 2b. Sentence chunking
 
-Before this step, 136 of 209 chunks were cut at exactly 1,200 characters, often mid-word, and 21 were page tails under 300 characters. Step 2b joins the pages of each PDF and cuts them at sentence ends ([spec](../specs/step02b-sentence-chunking.md)). The size limit stays 1,200 characters.
+Before this step, 136 of 209 chunks were cut at exactly 1,200 characters, often mid-word, and 21 were page tails under 300 characters. Step 2b joins the pages of each PDF and cuts them at sentence ends. The size limit stays 1,200 characters.
 
 | Measure | Before | After |
 | :--- | ---: | ---: |
@@ -57,11 +57,11 @@ None of the 8 differences is measurable: every 95% interval includes 0. The wide
 - Missing answers: none. All 78 answer sentences are in the new chunks, checked before scoring (`python -m src.evals.retrieval_eval answers`).
 - The questions were written from the old chunks. `source_text` now reads them from a saved snapshot, so `check` and the reworded-question test still work.
 - Chunks are fuller on average, so a part of any gain could come from size, not from the cut points. No gain is measurable anyway.
-- The new chunks are cleaner for the reader and for the answer step, which step 6 measures.
+- The new chunks are cleaner for the reader and for the answer step, which the answer evaluation measures.
 
-## Identical chunks stored once (step 3)
+## 3. Identical chunks stored once
 
-Before this step, 183 rows held 166 different texts. The two car policies, the two home contents policies and a car and a home policy shared 16 texts word for word, and 2 more pairs differed only in the list mark (`•` or `·`). Step 3 stores each text once, with every place it comes from in a `sources` column ([spec](../specs/step03-duplicate-chunks.md)). The row keeps `doc_name` and `page_number` of the first source, in the order the PDFs are read. Search results and the `/ask` response list all sources.
+Before this step, 183 rows held 166 different texts. The two car policies, the two home contents policies and a car and a home policy shared 16 texts word for word, and 2 more pairs differed only in the list mark (`•` or `·`). Step 3 stores each text once, with every place it comes from in a `sources` column. The row keeps `doc_name` and `page_number` of the first source, in the order the PDFs are read. Search results and the `/ask` response list all sources.
 
 | Measure | Before | After |
 | :--- | ---: | ---: |
@@ -88,9 +88,9 @@ None of the 8 differences is measurable: every 95% interval includes 0. The wide
 
 Known flaw: a question about one policy can now be answered from a row whose first source is another policy. The text is the same and `sources` lists both, but the retrieval scorer doesn't check sources. Step 6 checks that an answer cites the question's policy.
 
-## Hybrid with BM25 (step 4)
+## 4. Hybrid with BM25
 
-`hybrid_bm25` merges the `vector` and `bm25` rankings with Reciprocal Rank Fusion, as `hybrid` does with PostgreSQL keyword search ([spec](../specs/step04-hybrid-bm25.md)). Scored on the starting chunks, against `hybrid`:
+`hybrid_bm25` merges the `vector` and `bm25` rankings with Reciprocal Rank Fusion, as `hybrid` does with PostgreSQL keyword search. Scored on the starting chunks, against `hybrid`:
 
 | Wording | `hybrid` | `hybrid_bm25` | Better / worse questions | Difference (95% interval) |
 | :--- | ---: | ---: | :--- | :--- |
@@ -99,9 +99,9 @@ Known flaw: a question about one policy can now be answered from a row whose fir
 
 It is the first measurable gain, and the `test` questions confirm it on the original wording (+0.125). Fusion found fewer extra answers than the different misses promised: it still misses 9 reworded questions in the top 5, against 11 for each side alone. It is the API default (plan step 12). See [Search methods compared](#search-methods-compared-starting-chunks) for the full tables.
 
-## Reranker (step 5)
+## 5. Reranker
 
-The `hybrid_bm25` top 20 is reordered by a cross-encoder, with inputs cut at 512 tokens. Two models run, both in float32: `BAAI/bge-reranker-v2-m3` (`hybrid_bm25_rerank`, revision `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`, 2.2 GB on disk) and `Alibaba-NLP/gte-multilingual-reranker-base` (`hybrid_bm25_rerank_gte`, revision `9ba3cad4568fc0c9299265c963d1eb11df23840d`, 600 MB on disk, loaded without `trust_remote_code`) ([spec](../specs/step05-reranker.md)). Ties keep the `hybrid_bm25` order. It runs locally on an 8-core CPU with no GPU, using `sentence-transformers` 6.3.0 and `torch` 2.14.1+cpu from `requirements-rerank.txt`. CI doesn't install that file: the tests use a fake scorer.
+The `hybrid_bm25` top 20 is reordered by a cross-encoder, with inputs cut at 512 tokens. Two models run, both in float32: `BAAI/bge-reranker-v2-m3` (`hybrid_bm25_rerank`, revision `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`, 2.2 GB on disk) and `Alibaba-NLP/gte-multilingual-reranker-base` (`hybrid_bm25_rerank_gte`, revision `9ba3cad4568fc0c9299265c963d1eb11df23840d`, 600 MB on disk, loaded without `trust_remote_code`). Ties keep the `hybrid_bm25` order. It runs locally on an 8-core CPU with no GPU, using `sentence-transformers` 6.3.0 and `torch` 2.14.1+cpu from `requirements-rerank.txt`. CI doesn't install that file: the tests use a fake scorer.
 
 The following table shows the metrics on 53 `dev` questions on the step 3 chunks, before and after:
 
@@ -161,7 +161,7 @@ For example, `q043` asks `Hva er erstatningen for tyveri av sykkel registrert i 
 
 ### How scoring works
 
-Each question stores an answer sentence copied from the policy text. A retrieved chunk is correct if it contains that sentence, whichever document it comes from, so the labels survive re-chunking (scorer version 2, see the [spec](../specs/step00-retrieval-eval.md)). For each question, the scorer takes the rank of the first correct chunk in the top 20:
+Each question stores an answer sentence copied from the policy text. A retrieved chunk is correct if it contains that sentence, whichever document it comes from, so the labels survive re-chunking (scorer version 2, see the spec). For each question, the scorer takes the rank of the first correct chunk in the top 20:
 
 - **Hit@k:** 1 if a correct chunk is in the top k (1, 5 or 20), else 0.
 - **MRR@20:** 1 divided by the rank of the first correct chunk, or 0 if none is in the top 20.
@@ -175,7 +175,7 @@ Many questions repeat the policy text word for word, which flatters word search.
 
 ### Score history
 
-Each step changes one thing. The following tables show nDCG@5 for each search method after each step, on the 53 `dev` questions with scorer version 2. Steps 1 and 4 add a search method (a new column), and steps 2a, 2b and 3 change the chunks (a new row). Steps 2a and 2b share one row, "chunk cleanup": 2a fixed a bug in how the PDF tables were read, a fix that search scoring can't reward, so its own score says little. For each step apart, with chunk counts, sizes and every metric, see the [step details](retrieval-steps.md).
+Each step changes one thing. The following tables show nDCG@5 for each search method after each step, on the 53 `dev` questions with scorer version 2. Steps 1 and 4 add a search method (a new column), and steps 2a, 2b and 3 change the chunks (a new row). Steps 2a and 2b share one row, "chunk cleanup": 2a fixed a bug in how the PDF tables were read, a fix that search scoring can't reward, so its own score says little. For each step apart, with chunk counts, sizes and every metric, see the step sections above.
 
 Reworded wording (the harder questions, and the baseline for later steps):
 
@@ -193,7 +193,7 @@ Original wording (questions that often copy the policy text, which favors word s
 | 2a, 2b | Chunk cleanup: tables read column by column, chunks cut at sentence ends | 183 | 0.713 | 0.713 | 0.827 | 0.821 |
 | 3 | Identical chunks stored once | 164 | 0.723 | 0.723 | 0.836 | 0.829 |
 
-Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks ([spec](../specs/step05-reranker.md)). It only reorders the top 20, so Hit@20 can't change:
+Step 5 adds a reranker on top of `hybrid_bm25`, on the step 3 chunks. It only reorders the top 20, so Hit@20 can't change:
 
 | Wording | `hybrid_bm25` | Reranker | nDCG@5 | Difference vs `hybrid_bm25` (95% interval) | Verdict |
 | :--- | ---: | :--- | ---: | :--- | :--- |
@@ -213,9 +213,9 @@ What the history shows:
 - Retrieval scoring can't show what the chunk changes were for. Tables that keep covered and excluded items apart, and chunks that end at sentence ends, should help the answers. Step 6 scores answers only on the final chunks, so it can't show that gain either.
 - With 53 questions, a mean nDCG@5 difference must be about 0.07 to 0.1 to be measurable.
 
-### Chunk contexts (step 7)
+### 7. Chunk contexts
 
-Step 7 ([spec](../specs/step07-contextual-retrieval.md)) gave each chunk 1 to 2 Norwegian sentences, written by `gpt-5-mini` from the whole policy, that say which policy, section and point the chunk belongs to. Search embedded and indexed the context plus the chunk text. The stored chunk text, the scorer and the generator didn't change. The result is no measurable difference, so the search tables are back to the chunk text alone. The contexts stay in `data/chunk_contexts.jsonl`, and `python -m src.ingestion.ingest --contexts` uses them again.
+Step 7 gave each chunk 1 to 2 Norwegian sentences, written by `gpt-5-mini` from the whole policy, that say which policy, section and point the chunk belongs to. Search embedded and indexed the context plus the chunk text. The stored chunk text, the scorer and the generator didn't change. The result is no measurable difference, so the search tables are back to the chunk text alone. The contexts stay in `data/chunk_contexts.jsonl`, and `python -m src.ingestion.ingest --contexts` uses them again.
 
 The following table shows nDCG@5 on the 53 `dev` questions, against step 3:
 
@@ -258,7 +258,7 @@ Known flaws:
 
 - In 10 spot checks against the chunk text, 9 contexts named the right section and point, and 1 named a point that is only partly in the chunk. The other 154 aren't checked.
 - 74 of 164 contexts don't name the policy of their file, because the chunk sits in shared terms such as legal aid. The prompt doesn't pass the file name.
-- The answer evaluation (step 6) didn't run on the contexts, since retrieval showed no gain.
+- The answer evaluation didn't run on the contexts, since retrieval showed no gain.
 
 ### Final scores on the test questions
 
@@ -304,10 +304,10 @@ The following table shows all metrics on the starting chunks (209 chunks, before
 - On the original wording, `hybrid` scored better on 1 question and worse on none. The difference on nDCG@5 is +0.011 (95% interval 0.000 to +0.032), which is no measurable difference.
 - On the reworded wording, `hybrid` and `vector` score the same on every question. The keyword side matches only `q092`, and that match doesn't change its rank.
 - Rewording made `vector` worse on 8 questions and better on 1. The reworded numbers are the baseline for later steps; the original ones show how much copied words help.
-- `bm25` (step 1, [spec](../specs/step01-bm25.md)) is BM25 word search with Norwegian stemming. On the original wording it leads `vector` on every metric: 16 questions better, 9 worse, nDCG@5 +0.104 (95% interval -0.008 to +0.213). The interval includes 0, so this is no measurable difference, and the copied words favor `bm25`.
+- `bm25` (step 1) is BM25 word search with Norwegian stemming. On the original wording it leads `vector` on every metric: 16 questions better, 9 worse, nDCG@5 +0.104 (95% interval -0.008 to +0.213). The interval includes 0, so this is no measurable difference, and the copied words favor `bm25`.
 - On the reworded wording, `bm25` and `vector` are level: 16 questions better, 13 worse, nDCG@5 +0.024 (95% interval -0.106 to +0.154). `bm25` finds the answer in the top 20 less often (0.887 against 0.943).
 - `bm25` and `vector` miss different questions. On the reworded wording each misses 11 in the top 5, but only 4 of them are the same (`q046`, `q064`, `q082`, `q088`). This is the case for combining them in step 4.
-- `hybrid_bm25` (step 4, [spec](../specs/step04-hybrid-bm25.md)) against `hybrid`, on nDCG@5:
+- `hybrid_bm25` (step 4) against `hybrid`, on nDCG@5:
   - Original wording: 13 questions better, 2 worse, +0.105 (95% interval +0.036 to +0.178). This is the first measurable gain, but the copied words help the BM25 side.
   - Reworded wording: 14 better (for example `q007`, `q043`, `q090`), 5 worse (`q009`, `q029`, `q035`, `q060`, `q072`), +0.067 (95% interval -0.021 to +0.156). No measurable difference.
   - Against `vector` and `bm25` alone on the reworded wording, it's ahead too (+0.067 and +0.043), but neither difference is measurable.
@@ -315,7 +315,7 @@ The following table shows all metrics on the starting chunks (209 chunks, before
 
 ### What changed since the pilot
 
-The [pilot](step00-results.md) marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
+A pilot run with scorer version 1 marked results by page and showed `hybrid` ahead. Part of that lead came from identical chunks that tie and appear in arbitrary order. Pages that answered a question could also be marked wrong. Version 2 marks by text, so identical chunks always get the same mark. It also drops questions made from the same text and questions their source text can't answer.
 
 ### Known flaws
 

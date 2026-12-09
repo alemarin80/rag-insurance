@@ -9,8 +9,6 @@ by a ranking when the chunks hold its answer sentences:
 
 Chunks are split between `dev2` and `test2` before any question is planned, so no chunk serves both.
 
-Spec: docs/specs/step22-search-redo.md
-
 Usage:
     python -m src.evals.retrieval_eval2 plan                 # free: show the plan, no LLM call
     python -m src.evals.retrieval_eval2 generate             # paid: write the question file once

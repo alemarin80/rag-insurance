@@ -4,8 +4,6 @@ Chunks and queries are processed alike: lowercase, Norwegian stop words removed,
 Norwegian Snowball stemming. The index is built in memory from the `chunks`
 table on first use, once per process. A chunk with a context is indexed as
 context + newline + content (step 7).
-
-Spec: docs/specs/step01-bm25.md
 """
 
 import bm25s

@@ -5,8 +5,6 @@ header `Omfattes` / `Omfattes ikke` or `Dekkes` / `Dekkes ikke`. Plain
 `page.get_text()` mixes the two columns. This module writes each such table as
 `Omfattes: <left column> Omfattes ikke: <right column>` where the table stands,
 and keeps all other text in its original order.
-
-Spec: docs/specs/step02a-table-extraction.md
 """
 
 import re

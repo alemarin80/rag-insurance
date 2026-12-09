@@ -80,7 +80,7 @@ The evaluation scripts call the pipeline directly. You don't need to run the API
 
    This run doesn't generate answers. It reuses the saved query embeddings when the question text, embedding model, and dimensions match. Cache misses call Gemini and can incur charges. The questions were written for the original five policy PDFs listed in `data/retrieval_eval.jsonl`. With other PDFs, a useful result can still score zero if it doesn't match the original answer key. Run `python -m src.evals.retrieval_eval answers` to see which expected answer sentences are missing.
 
-1. To run the [answer evaluation](reports/answer-evaluation.md#answer-evaluation-step-6), use the commands below. Embedding uncached questions can incur charges, as can generating and judging answers. In the recorded 20-question run, estimated model costs were about $0.03 for generation and $0.01 for judging. These are historical estimates, not prices for a new run:
+1. To run the [answer evaluation](reports/answer-evaluation.md#answer-evaluation), use the commands below. Embedding uncached questions can incur charges, as can generating and judging answers. In the recorded 20-question run, estimated model costs were about $0.03 for generation and $0.01 for judging. These are historical estimates, not prices for a new run:
 
    ```bash
    python -m src.evals.generation_eval embed

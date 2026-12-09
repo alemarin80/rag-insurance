@@ -14,8 +14,6 @@ Output checks, after generation:
     3. prompt leak: a 40-character run of the generator prompt's fixed text. Replaces the answer.
 
 GUARDRAILS=0 turns off every check.
-
-Spec: docs/specs/step13-guardrails.md
 """
 
 import os

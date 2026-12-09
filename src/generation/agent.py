@@ -10,8 +10,6 @@ plain Python over OpenAI function calling (Responses API):
 
 The guardrails run as in ask(): the input checks before the first call, the output checks on the
 answer against every chunk the agent saw.
-
-Spec: docs/specs/step15-agent.md
 """
 
 import json

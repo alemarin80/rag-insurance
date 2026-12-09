@@ -17,3 +17,7 @@ infra/**/terraform.tfvars
 node_modules/
 # Step 22: local cache of chunk vectors
 data/chunk_vectors.local.jsonl
+
+# Working notes: specs and the improvement plan stay local
+docs/specs/
+docs/plan.md
