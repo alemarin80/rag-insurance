@@ -73,7 +73,7 @@ Each size was ingested into the local database only (Gemini free tier), then 1,2
 
 - On one-chunk questions the reranker moves the right chunk to first place far more often (Hit@1 +0.20). In the early evaluation it was also measurable on the old reworded `dev` questions (+0.107) but not confirmed on the 25 `test` questions; `test2` below is the larger second check.
 - It does not help two-chunk questions: it scores each chunk against the question on its own, so it has no reason to keep both halves of an answer in the top 5.
-- The cost is 16 seconds per search on a CPU, which the phone demo cannot afford. A GPU or a hosted reranker would be needed to deploy it.
+- The cost is 16 seconds per search on a CPU, which the phone demo cannot afford. [Making the reranker faster](#making-the-reranker-faster) halves it.
 
 ## Final check on `test2`
 
@@ -100,6 +100,33 @@ Paired differences (95% bootstrap interval):
 - `vector` and `hybrid_bm25` tie on one-chunk questions. On two-chunk questions `hybrid_bm25` is lower on both splits (-0.135 here, -0.154 on `dev2`), never measurably.
 - BM25 alone is measurably worse on both splits.
 - Two-chunk questions are hard for every method: at most about half have both answers in the top 5.
+
+## Making the reranker faster
+
+The reranker's 16 seconds per search kept it out of the demo, so I tried to make it faster without losing its gain, at no cost and on the same laptop. The rule was fixed before the runs: a setting is kept if it is faster, its one-chunk nDCG@5 on `dev2` is at most 0.02 below the full reranker and not measurably worse, and on `test2` it is still measurably better than `vector`.
+
+A profile on 20 question-chunk pairs showed no configuration mistake to fix. The time goes into the model itself (568 million parameters, about 310 tokens per pair). Scoring all 20 pairs in one batch and using one thread per CPU core, as before, were already the fastest settings. Cutting the input to 256 tokens saved only 4% and would cut the ends of chunks, where answers can sit, so it wasn't run. Two settings remained:
+
+- **10 candidates instead of 20.** Fewer chunks to score. The right chunk was in the `vector` top 10 for 98% of `dev2` one-chunk questions, so little is lost.
+- **A compressed copy of the model.** The same model, but with its weights stored as 8-bit integers instead of 32-bit numbers (int8 quantization, run with ONNX Runtime). It is a quarter of the size and does less arithmetic per pair.
+
+| `dev2`, one chunk | nDCG@5 | Difference from the full reranker (95% interval) | Hit@1 | Median search | Kept? |
+| :--- | ---: | :--- | ---: | ---: | :--- |
+| Full reranker | 0.933 | | 0.861 | 16.2 s | |
+| 10 candidates | 0.916 | -0.017 (-0.055 to +0.011): not measurable | 0.837 | 8.1 s | passes |
+| Compressed model | 0.928 | -0.004 (-0.013 to 0.000): not measurable | 0.861 | 7.8 s | passes |
+| Both together | 0.908 | -0.025 (-0.064 to +0.007): not measurable | 0.826 | 3.8 s | **fails** (0.025 > 0.02) |
+
+Both settings passed alone, but together they lost 0.025, just over the limit. The difference isn't measurable, but the rule was set in advance, so the faster combination was not kept. The compressed model alone went to `test2`, run once:
+
+| `test2`, one chunk | nDCG@5 | Hit@1 | Median search | Against the full reranker | Against `vector` |
+| :--- | ---: | ---: | ---: | :--- | :--- |
+| Full reranker | 0.873 | 0.764 | 16.4 s | | +0.124: **better** |
+| Compressed model | 0.871 | 0.764 | 7.9 s | -0.002 (-0.024 to +0.018): not measurable | +0.122 (+0.037 to +0.208), 20 better / 7 worse: **better** |
+
+- The compressed model keeps the reranker's gain at half the time: 8 seconds instead of 16. On two-chunk questions nothing changed measurably, on either split.
+- 8 seconds is still far too slow for a chat demo that searches in 11 ms, so the demo is unchanged. The remaining options cost money: a GPU (about 0.1 s) or a hosted reranker (about 0.2 to 0.5 s). Both are untested here.
+- The compressed model is made once from the pinned model by `python -m src.retrieval.export_onnx_reranker`, and each run records its file hash. The usual conversion tool doesn't support the pinned `transformers` version, so the script converts the model directly.
 
 ## Why two-chunk questions score lower
 
@@ -157,4 +184,4 @@ What this means for the demo:
 
 ## Cost
 
-About $0.32 in API calls: $0.12 for `gpt-5-nano` question generation and $0.20 for the stopped `gpt-5` re-check. Embeddings used the Gemini free tier, the second reviewer ran on a subscription plan, and the reranker ran on the CPU.
+About $0.32 in API calls: $0.12 for `gpt-5-nano` question generation and $0.20 for the stopped `gpt-5` re-check. Embeddings used the Gemini free tier, the second reviewer ran on a subscription plan, and the reranker ran on the CPU. The faster-reranker runs cost nothing: about one hour of laptop CPU.
