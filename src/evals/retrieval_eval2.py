@@ -36,7 +36,7 @@ from src.evals.retrieval_eval import (
     git_state, read_jsonl, save_chunk_snapshot, sha256, time_stats, write_jsonl,
 )
 from src.ingestion.db import get_conn
-from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE, build_rows, merge_chunks
+from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE, CHUNKING_HEADINGS, build_rows, merge_chunks
 from src.llm import EMBED_DIM, EMBED_MODEL, generate_structured_usage, resolve
 from src.pricing import cost_usd
 from src.retrieval import bm25
@@ -543,9 +543,9 @@ def db_chunks() -> list[dict]:
     return [dict(zip(("doc_name", "page_number", "chunk_index", "content"), r)) for r in rows]
 
 
-def expected_texts(size: int, overlap: int) -> set[str]:
+def expected_texts(size: int, overlap: int, headings: bool = False) -> set[str]:
     """The chunk texts that ingest makes with these settings. No API call."""
-    return {r[3] for r in merge_chunks(build_rows(sorted(PDF_DIR.glob("*.pdf")), size, overlap))}
+    return {r[3] for r in merge_chunks(build_rows(sorted(PDF_DIR.glob("*.pdf")), size, overlap, headings))}
 
 
 def paced_embeddings(texts: list[str], pace: int = EMBED_PACE, sleep=time.sleep) -> dict:
@@ -561,14 +561,15 @@ def paced_embeddings(texts: list[str], pace: int = EMBED_PACE, sleep=time.sleep)
 
 
 def run(mode: str, split: str = "dev2", size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP,
-        baseline: str | None = None, allow_dirty: bool = False) -> dict:
+        baseline: str | None = None, allow_dirty: bool = False, headings: bool = False) -> dict:
     commit, changed = git_state()
     if changed and not allow_dirty:
         raise SystemExit("Uncommitted changes (commit them or pass --allow-dirty):\n  " + "\n  ".join(changed))
     chunks = db_chunks()
-    if {c["content"] for c in chunks} != expected_texts(size, overlap):
-        raise SystemExit(f"The database chunks aren't the {size}/{overlap} chunks. "
-                         f"Run: python -m src.ingestion.ingest --chunk-size {size} --overlap {overlap}")
+    if {c["content"] for c in chunks} != expected_texts(size, overlap, headings):
+        flag = " --headings" if headings else ""
+        raise SystemExit(f"The database chunks aren't the {size}/{overlap}{flag} chunks. "
+                         f"Run: python -m src.ingestion.ingest --chunk-size {size} --overlap {overlap}{flag}")
     questions = [q for q in read_jsonl(QUESTIONS_PATH) if q["split"] == split and not q["dropped"]]
     if not questions:
         raise SystemExit(f"No questions in split '{split}' of {QUESTIONS_PATH}.")
@@ -611,13 +612,14 @@ def run(mode: str, split: str = "dev2", size: int = CHUNK_SIZE, overlap: int = C
     chunks_hash = sha256(json.dumps(chunks, ensure_ascii=False).encode())
     now = datetime.now(timezone.utc)
     tag = rerank_tag() if mode in RERANK_MODELS or mode == VECTOR_RERANK else ""
-    run_id = f"{now:%Y%m%dT%H%M%S%fZ}-{mode}{tag}-{split}-c{size}"
+    run_id = f"{now:%Y%m%dT%H%M%S%fZ}-{mode}{tag}-{split}-c{size}{'h' if headings else ''}"
     lengths = sorted(len(c["content"]) for c in chunks)
     record = {
         "run_id": run_id, "time": now.isoformat(timespec="seconds"), "commit": commit, "dirty": bool(changed),
         "method": mode, "split": split, "questions": len(results), "unchecked": unchecked,
         "questions_hash": questions_hash, "missing_answers": missing,
-        "chunking": {"size": size, "overlap": overlap, "count": len(chunks), "median_length": statistics.median(lengths)},
+        "chunking": {"size": size, "overlap": overlap, "count": len(chunks), "median_length": statistics.median(lengths),
+                     **({"method": CHUNKING_HEADINGS} if headings else {})},
         "chunks_sha256": chunks_hash, "chunks_file": save_chunk_snapshot(chunks_hash).as_posix(),
         "embedding": None if mode == "bm25" else {"model": EMBED_MODEL, "dim": EMBED_DIM},
         **({"rerank": rerank_info(VECTOR_RERANK_MODEL if mode == VECTOR_RERANK else mode)}
@@ -680,6 +682,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--chunk-size", type=int, default=CHUNK_SIZE)
     p.add_argument("--overlap", type=int, default=CHUNK_OVERLAP)
     p.add_argument("--baseline", metavar="RUN_ID")
+    p.add_argument("--headings", action="store_true", help="heading-aware chunks (see ingest --headings)")
     p.add_argument("--allow-dirty", action="store_true")
     p.add_argument("--rerank-candidates", type=int, help="chunks the reranker reorders (default 20)")
     p.add_argument("--onnx-int8", action="store_true", help="bge reranker as ONNX int8 (see RERANK_ONNX_DIR)")
@@ -696,7 +699,7 @@ def main(argv: list[str] | None = None) -> None:
         recheck()
     else:
         configure_reranker(args.rerank_candidates, args.onnx_int8)
-        run(args.mode, args.split, args.chunk_size, args.overlap, args.baseline, args.allow_dirty)
+        run(args.mode, args.split, args.chunk_size, args.overlap, args.baseline, args.allow_dirty, args.headings)
 
 
 if __name__ == "__main__":

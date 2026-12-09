@@ -79,3 +79,59 @@ def test_whitespace_is_collapsed():
 
 def test_no_text_gives_no_chunks():
     assert chunk_document(["", "  "]) == []
+
+
+# --- heading-aware chunks (experiment) ---
+
+from src.ingestion.ingest import HEADING_MIN, heading_label  # noqa: E402
+
+POLICY = (
+    "Innledning om vilkårene. "
+    "4. Hvilke skader som erstattes Selskapet erstatter tilfeldige skader. "
+    "4.1 Brann Dekkes: Skade ved brann. " + " ".join(f"Regel {n} om brann gjelder her." for n in range(12)) + " "
+    "4.2 Vann og annen væske Dekkes: Skade ved utstrømning. " + " ".join(f"Regel {n} om vann gjelder her." for n in range(60)) + " "
+    "4.3 Bruddskade Dekkes: Brudd på glass."
+)
+
+
+def test_heading_label_takes_the_number_and_a_short_title():
+    assert heading_label("4.2 Vann og annen væske Dekkes: Skade ved utstrømning.") == ("4.2", "4.2 Vann og annen væske")
+    assert heading_label("4. Hvilke skader som erstattes Selskapet erstatter tilfeldige skader.")[1] == \
+        "4. Hvilke skader som erstattes Selskapet erstatter"
+    assert heading_label("6. Egenandel") == ("6", "6. Egenandel")
+    assert heading_label("Skade ved brann.") is None
+    assert heading_label("4 000 kroner i egenandel.") is None
+
+
+def test_heading_chunks_never_cross_a_section_start():
+    chunks = [c for _, c in chunk_document([POLICY], headings=True)]
+    for c in chunks:
+        body = c.split("] ", 1)[1] if c.startswith("[") else c
+        assert not ("Regel 3 om brann" in body and "Bruddskade" in body)
+        assert not ("om vann" in body and "Bruddskade Dekkes" in body)
+    assert any(c.startswith("[4. Hvilke skader som erstattes Selskapet erstatter > 4.3 Bruddskade]") for c in chunks)
+
+
+def test_long_section_is_cut_by_sentences_and_every_piece_keeps_its_heading():
+    chunks = [c for _, c in chunk_document([POLICY], headings=True)]
+    water = [c for c in chunks if "om vann" in c]
+    assert len(water) > 1
+    assert all("> 4.2 Vann og annen væske]" in c for c in water)
+    assert all(len(c.split("] ", 1)[1]) <= CHUNK_SIZE for c in water)
+
+
+def test_short_sections_join_the_next_one():
+    chunks = [c for _, c in chunk_document([POLICY], headings=True)]
+    # "4. Hvilke skader ..." is shorter than HEADING_MIN, so it goes with "4.1 Brann".
+    assert len("4. Hvilke skader som erstattes Selskapet erstatter tilfeldige skader.") < HEADING_MIN
+    first_brann = next(c for c in chunks if "4.1 Brann Dekkes" in c)
+    assert "Selskapet erstatter tilfeldige skader." in first_brann
+
+
+def test_text_before_the_first_heading_has_no_prefix():
+    chunks = [c for _, c in chunk_document([POLICY], headings=True)]
+    assert chunks[0].startswith("Innledning") or "Innledning om vilkårene." in chunks[0]
+
+
+def test_default_chunking_is_unchanged_by_the_option():
+    assert chunk_document([POLICY]) == chunk_document([POLICY], headings=False)

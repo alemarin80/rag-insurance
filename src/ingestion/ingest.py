@@ -11,6 +11,7 @@ Usage:
     python -m src.ingestion.ingest
     python -m src.ingestion.ingest --contexts   # embed and index context + chunk text (step 7)
     python -m src.ingestion.ingest --chunk-size 600 --overlap 100   # step 22 experiments, local database only
+    python -m src.ingestion.ingest --headings   # heading-aware chunks (experiment), local database only
 """
 
 import argparse
@@ -143,7 +144,78 @@ def chunk_sentences(sentences: list[str], size: int = CHUNK_SIZE, overlap: int =
     return chunks
 
 
-def chunk_document(pages: list[str], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[tuple[int, str]]:
+# Heading-aware chunks (experiment, local database only): chunks never cross a numbered section start,
+# and each chunk starts with its heading path in brackets.
+CHUNKING_HEADINGS = "headings-1200-200"
+HEADING_MIN = 300  # a shorter section is joined with the next one
+_HEADING = re.compile(r"(\d{1,2}(?:\.\d{1,2})*)\.?\s+(?=[A-ZÆØÅ])")
+_SECTION_NUMBER = re.compile(r"\d{1,2}(?:\.\d{1,2})*\.?")
+TITLE_WORDS = 6
+
+
+def heading_label(sentence: str) -> tuple[str, str] | None:
+    """(section number, label) if the sentence starts a numbered section, else None.
+
+    The label is the number and at most TITLE_WORDS title words, cut before "Dekkes"/"Omfattes",
+    the next section number, or after a word ending in ":" or ".".
+    """
+    m = _HEADING.match(sentence)
+    if not m:
+        return None
+    number, words = m.group(1), []
+    for w in sentence[m.end():].split():
+        if w.rstrip(":") in ("Dekkes", "Omfattes") or _SECTION_NUMBER.fullmatch(w) or len(words) == TITLE_WORDS:
+            break
+        words.append(w.rstrip(":."))
+        if w.endswith((":", ".")):
+            break
+    prefix = number if "." in number else f"{number}."
+    return number, " ".join([prefix, *words])
+
+
+def chunk_by_headings(sentences: list[str], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[tuple[int, str]]:
+    """Group sentences into chunks within sections. Return (index of the first sentence, text) per chunk."""
+    sections: list[tuple[int, int, list[str]]] = []  # (first sentence, end, heading path)
+    parent: tuple[str, str] | None = None
+    start, path = 0, []
+    for i, sentence in enumerate(sentences):
+        head = heading_label(sentence)
+        if head is None:
+            continue
+        if i > start:
+            sections.append((start, i, path))
+        number, label = head
+        if "." not in number:
+            parent, path = head, [label]
+        elif parent and number.startswith(parent[0] + "."):
+            path = [parent[1], label]
+        else:
+            path = [label]
+        start = i
+    sections.append((start, len(sentences), path))
+
+    def length(a: int, b: int) -> int:
+        return _joined(list(range(a, b)), sentences)
+
+    groups: list[tuple[int, int, list[str]]] = []
+    for sec in sections:
+        if groups:
+            a, b, labels = groups[-1]
+            if length(a, b) < HEADING_MIN and length(a, sec[1]) <= size:
+                groups[-1] = (a, sec[1], labels + [x for x in sec[2] if x not in labels])
+                continue
+        groups.append((sec[0], sec[1], list(sec[2])))
+
+    out = []
+    for a, b, labels in groups:
+        prefix = f"[{' > '.join(labels)}] " if labels else ""
+        for first, text in chunk_sentences(sentences[a:b], size, overlap):
+            out.append((a + first, prefix + text))
+    return out
+
+
+def chunk_document(pages: list[str], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP,
+                   headings: bool = False) -> list[tuple[int, str]]:
     """Return (page_number, content) per chunk. A chunk is cited by the page where it starts."""
     texts = [" ".join(p.split()) for p in pages]
     starts, pos = [], 0
@@ -158,16 +230,18 @@ def chunk_document(pages: list[str], size: int = CHUNK_SIZE, overlap: int = CHUN
         offsets.append(pos)
         pos += len(s)
     out = []
-    for first, content in chunk_sentences(sentences, size, overlap):
+    chunker = chunk_by_headings if headings else chunk_sentences
+    for first, content in chunker(sentences, size, overlap):
         out.append((bisect_right(starts, offsets[first]), content))
     return out
 
 
-def build_rows(pdfs: list[Path], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[tuple[str, int, int, str]]:
+def build_rows(pdfs: list[Path], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP,
+               headings: bool = False) -> list[tuple[str, int, int, str]]:
     """Return (doc_name, page_number, chunk_index, content) for every chunk."""
     rows = []
     for pdf in pdfs:
-        for c_idx, (page, chunk) in enumerate(chunk_document(document_pages(pdf), size, overlap)):
+        for c_idx, (page, chunk) in enumerate(chunk_document(document_pages(pdf), size, overlap, headings)):
             rows.append((pdf.name, page, c_idx, chunk))
     return rows
 
@@ -238,7 +312,7 @@ def cache_vectors(vectors: dict[str, list[float]], path: Path | None = None) -> 
 
 def ingest_policies(
     pdf_dir: Path = Path("data/policies"), embed=None, pause: float = BATCH_PAUSE, existing=None, contexts: dict[str, str] | None = None,
-    size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP,
+    size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP, headings: bool = False,
 ):
     """Rebuild the chunks table. All embeddings are known before the table changes.
 
@@ -254,9 +328,9 @@ def ingest_policies(
     init_schema()
     pdfs = sorted(pdf_dir.glob("*.pdf"))
     assert pdfs, f"No PDFs found in {pdf_dir}"
-    if contexts is not None and (size, overlap) != (CHUNK_SIZE, CHUNK_OVERLAP):
-        raise SystemExit("Contexts exist only for the default chunk size.")
-    all_rows = build_rows(pdfs, size, overlap)
+    if contexts is not None and ((size, overlap) != (CHUNK_SIZE, CHUNK_OVERLAP) or headings):
+        raise SystemExit("Contexts exist only for the default chunks.")
+    all_rows = build_rows(pdfs, size, overlap, headings)
     rows = merge_chunks(all_rows)
     print(f"{len(all_rows)} chunks of up to {size} characters ({overlap} overlap), {len(rows)} after storing identical texts once")
     use_cache = contexts is None and existing is None
@@ -289,8 +363,10 @@ if __name__ == "__main__":
                         help=f"embed context + chunk text, contexts read from FILE (default {CONTEXTS_PATH})")
     parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE, help=f"maximum chunk length in characters (default {CHUNK_SIZE})")
     parser.add_argument("--overlap", type=int, default=CHUNK_OVERLAP, help=f"overlap between chunks in characters (default {CHUNK_OVERLAP})")
+    parser.add_argument("--headings", action="store_true",
+                        help="experiment: chunks never cross a numbered section and start with the heading path")
     args = parser.parse_args()
     if not 0 <= args.overlap < args.chunk_size:
         parser.error("--overlap must be at least 0 and smaller than --chunk-size")
     ingest_policies(contexts=load_contexts(args.contexts) if args.contexts else None,
-                    size=args.chunk_size, overlap=args.overlap)
+                    size=args.chunk_size, overlap=args.overlap, headings=args.headings)
