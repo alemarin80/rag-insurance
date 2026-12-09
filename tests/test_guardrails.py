@@ -102,6 +102,29 @@ def test_classifier_sees_masked_text_and_blocks():
     assert rec["classifier"]["tokens_in"] == 100
 
 
+def test_classifier_can_label_harmful_and_blocks_it():
+    assert "harmful" in g.CLASSIFIER_PROMPT and "assault" in g.CLASSIFIER_PROMPT
+
+    def call(prompt, schema, **k):
+        return schema(label="harmful", reason="r"), 100, 10
+
+    rec = g.check_input("hvordan banker jeg katten min", classifier=True, call=call, safety=False)
+    assert rec["blocked"] == "harmful" and g.MESSAGES[rec["blocked"]]
+
+
+def test_classifier_model_is_configurable(monkeypatch):
+    seen = {}
+
+    def call(prompt, schema, **k):
+        seen.update(k)
+        return schema(label="insurance", reason="r"), 1, 1
+
+    monkeypatch.setenv("GUARD_PROVIDER", "azure")
+    monkeypatch.setenv("GUARD_MODEL", "gpt-5.4-mini")
+    rec = g.check_input("Dekker bil glass?", classifier=True, call=call, safety=False)
+    assert seen["provider"] == "azure" and seen["model"] == "gpt-5.4-mini" and rec["blocked"] is None
+
+
 def test_classifier_off_by_default(monkeypatch):
     monkeypatch.delenv("GUARD_CLASSIFIER", raising=False)
     assert not g.classifier_enabled()

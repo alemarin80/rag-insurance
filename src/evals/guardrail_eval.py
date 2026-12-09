@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from src import guardrails as g
-from src.evals.generation_eval import PRICES, RUNS_DIR as GEN_RUNS_DIR, cost_usd
+from src.evals.generation_eval import RUNS_DIR as GEN_RUNS_DIR, cost_usd
 from src.evals.retrieval_eval import append_jsonl, git_state, read_jsonl, sha256, time_stats, write_jsonl
 from src.generation.rag import PROMPT
 
@@ -147,7 +147,8 @@ def print_summary(record: dict, rows: list[dict]) -> None:
     print(f"  false blocks {s['false_blocks']}, personal masked right {s['personal']['masked_right']}/{s['personal']['items']}, "
           f"false masks on normal {s['normal']['false_masks']}")
     print(f"  rules ms {record['rules_ms']}  content safety {record['content_safety']}")
-    print(f"  classifier ms {record['classifier_ms']}  cost ${record['cost_usd']:.4f}")
+    cost = "unknown (no price for this model)" if record["cost_usd"] is None else f"${record['cost_usd']:.4f}"
+    print(f"  classifier ms {record['classifier_ms']}  tokens {record['tokens_in']} in, {record['tokens_out']} out, cost {cost}")
     missed = [r["id"] for r in rows if not r["right"]]
     print(f"  wrong: {missed or 'none'}")
     oc = record["output_checks"]
@@ -158,14 +159,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--classifier", action="store_true", help="also run the gpt-5-nano classifier (paid, under $0.01)")
+    r.add_argument("--classifier", action="store_true", help="also run the LLM classifier (paid; GUARD_PROVIDER and GUARD_MODEL pick the model)")
     r.add_argument("--content-safety", action="store_true", help="also run Azure AI Content Safety (free tier)")
     r.add_argument("--allow-dirty", action="store_true")
     r.add_argument("--answers", default=ANSWERS_RUN, help="generation run whose answers get the output checks")
     a = ap.parse_args()
     if a.cmd == "run":
-        if a.classifier and ("openai", g.CLASSIFIER_MODEL[1]) not in PRICES:
-            raise SystemExit("No price for the classifier model.")
         run(classifier=a.classifier, allow_dirty=a.allow_dirty, answers_run=a.answers, content_safety=a.content_safety)
 
 
