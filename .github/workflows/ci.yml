@@ -33,6 +33,11 @@ jobs:
       - run: python -m pytest -v
         env:
           GEMINI_API_KEY: dummy
+      # Quality gate: guardrail rules on 62 items and output checks on saved answers, against results/ci_baseline.json.
+      - name: Quality gate
+        run: python -m src.evals.ci_gate
+        env:
+          GEMINI_API_KEY: dummy
 
   # Build and publish only after tests pass on main.
   image:
