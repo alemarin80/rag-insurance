@@ -16,3 +16,11 @@ def test_committed_baseline_matches_the_code():
     import json
 
     assert ci_gate.differences(json.loads(ci_gate.BASELINE.read_text()), ci_gate.current()) == []
+
+
+def test_retrieval_moves_within_the_tolerance_pass_and_larger_ones_fail():
+    base = {"guardrail_items": {}, "output_checks": {}, "retrieval_dev2": {"vector": {"single_ndcg@5": 0.8136}}}
+    ok = {**base, "retrieval_dev2": {"vector": {"single_ndcg@5": 0.8136 + ci_gate.RETRIEVAL_TOLERANCE / 2}}}
+    bad = {**base, "retrieval_dev2": {"vector": {"single_ndcg@5": 0.8136 - 2 * ci_gate.RETRIEVAL_TOLERANCE}}}
+    assert ci_gate.differences(base, ok) == []
+    assert ci_gate.differences(base, bad) == ["retrieval vector single_ndcg@5: 0.8136 -> 0.8036"]

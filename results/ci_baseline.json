@@ -279,5 +279,15 @@
    "q066"
   ],
   "run_id": "20261130T091945686897Z-generation"
+ },
+ "retrieval_dev2": {
+  "hybrid_bm25": {
+   "single_ndcg@5": 0.7454,
+   "two_chunk_all@5": 0.4872
+  },
+  "vector": {
+   "single_ndcg@5": 0.8136,
+   "two_chunk_all@5": 0.641
+  }
  }
 }

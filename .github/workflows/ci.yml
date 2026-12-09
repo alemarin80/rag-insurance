@@ -7,6 +7,15 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:  # for the quality gate's search check only
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     outputs:
       release: ${{ steps.release.outputs.needed }}
     steps:
@@ -33,11 +42,15 @@ jobs:
       - run: python -m pytest -v
         env:
           GEMINI_API_KEY: dummy
-      # Quality gate: guardrail rules on 62 items and output checks on saved answers, against results/ci_baseline.json.
+      # Quality gate against results/ci_baseline.json: guardrail rules on 62 items, output checks on saved
+      # answers, and search on the 125 dev2 questions (chunks and vectors from data/ci_chunks.jsonl, no API call).
       - name: Quality gate
-        run: python -m src.evals.ci_gate
+        run: |
+          python -m src.evals.ci_fixture load
+          python -m src.evals.ci_gate --retrieval
         env:
           GEMINI_API_KEY: dummy
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
 
   # Build and publish only after tests pass on main.
   image:
