@@ -37,6 +37,17 @@ def test_prompt_says_a_not_covered_answer_is_still_an_answer():
     assert "not covered" in PROMPT
 
 
+def test_prompt_asks_to_mark_left_out_words_in_quotes():
+    # q039: the model joined a list heading to its third bullet without "...", so the verbatim check blocked
+    # a correct answer. The citation check accepts quotes shortened with "...".
+    from src.generation.agent import INSTRUCTIONS as agent_prompt
+    from src.generation.rag import PROMPT
+
+    for prompt in (PROMPT, agent_prompt):
+        assert "word for word" in prompt
+        assert "..." in prompt
+
+
 def test_rag_answer_schema_refusal():
     ans = RagAnswer(
         is_covered_in_context=False,

@@ -42,7 +42,8 @@ information to answer reliably, set excerpts_answer_question=false and state tha
 If the excerpts say that something is not covered or is excluded, that is an answer: set excerpts_answer_question=true
 and cite the exclusion.
 Write the answer in the same language as the question.
-Cite each passage you use with its doc_name, page_number and a short exact quote."""
+Cite each passage you use with its doc_name, page_number and a short exact quote.
+Quote word for word. Where you leave out words inside a quote, write ... in their place."""
 
 
 def policy_names() -> list[str]:
