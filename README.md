@@ -6,7 +6,7 @@ It uses retrieval-augmented generation (RAG): it first searches the policy docum
 
 The clearest search result came from a benchmark of 217 questions, including questions that need two chunks or compare two policies. A reranker raised the held-out retrieval score (nDCG@5) from 0.748 to 0.873. A compressed copy of its model halved its time on a laptop CPU with practically the same score, but at 8 seconds per search it stays out of the demo for now. Combining keyword and semantic search tied semantic search on reworded questions and won on questions that use the policy's own words, so the demo uses the combination.
 
-I deployed the API and phone-friendly chat on Azure, using Azure OpenAI for answer generation. GitHub Actions tests and deploys application changes. Guardrails check each question before search and each answer before the chat shows it. The chat shows progress while it works, then either the checked answer or a refusal.
+I deployed the API and phone-friendly chat on Azure, using Azure OpenAI for answer generation. GitHub Actions tests each push against stored guardrail and search results, deploys application changes, then asks the live chat 6 fixed questions. Azure Monitor alerts on errors, slow answers, failing checks and block spikes. Guardrails check each question before search and each answer before the chat shows it. The chat shows progress while it works, then either the checked answer or a refusal.
 
 To run the prototype yourself, see the [quickstart](#quickstart).
 
@@ -28,7 +28,7 @@ The corpus is five Fremtind policy documents covering home contents, vehicle, an
 
 **Questions that need two chunks are the weak spot.** Both chunks were in the first five results for only about half of them, with every method. The second chunk is often a deductible table or a cross-reference that shares little with the question, so it ranks just below the top five. The reranker doesn't help, because it scores each chunk on its own.
 
-**Chunk size didn't matter.** Chunks of 600, 1,200 and 2,000 characters scored within measurement error of each other, so the demo keeps 1,200. See the [search evaluation](docs/reports/search-evaluation.md).
+**Chunk size didn't matter.** Chunks of 600, 1,200 and 2,000 characters scored within measurement error of each other, so the demo keeps 1,200. Chunks that follow the policies' numbered sections, each starting with its heading, scored higher on every comparison (+0.05 to +0.08 nDCG@5 or all@5) but not measurably, so they aren't deployed yet. See the [search evaluation](docs/reports/search-evaluation.md).
 
 **Early evaluation.** Before this benchmark, I ran the same kind of experiments on 93 simpler questions: one correct chunk each, many copying the policy's wording. Reading tables column by column, cutting chunks at sentence ends and storing identical chunks once didn't change search scores measurably; I kept them because they give the model cleaner text. Model-written notes on each chunk gave no measurable gain. The reranker gained on the development questions, but 25 test questions were too few to confirm it. See the [early search evaluation](docs/reports/early-search-evaluation.md).
 

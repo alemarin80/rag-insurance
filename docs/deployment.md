@@ -20,6 +20,33 @@ A push to `main` runs the tests. If the container inputs changed, the workflow p
 
 Terraform manages the app configuration but ignores image changes after creation. To roll back an image, use `az containerapp update --resource-group rag-insurance --name rag-insurance-api --container-name api --image IMAGE` with a previously verified digest, then repeat the smoke checks. A later green push to `main` will deploy again; revert the offending code to make the rollback stick.
 
+## Checks on every push
+
+CI runs the unit tests, then a quality gate (`python -m src.evals.ci_gate --retrieval`) that compares three things with `results/ci_baseline.json`, with no API call:
+
+- the guardrail rules on the 62 guardrail items, item by item;
+- the output checks on the saved answers of an earlier answer run;
+- search on the 125 `dev2` questions with `vector` and `hybrid_bm25`. A Postgres service with pgvector is loaded from `data/ci_chunks.jsonl` (the default chunks and their vectors, 1.9 MB), and the question vectors come from `data/query_embeddings.jsonl`. nDCG@5 and two-chunk all@5 may move by at most 0.005, because the vector index is approximate.
+
+Any other change fails the build. To accept an intended change, run `python -m src.evals.ci_gate --retrieval --update` and commit the new baseline, so the new numbers show up in review. If the chunking code changes, export a new fixture first (`python -m src.evals.ci_fixture export` on a database with the new chunks).
+
+After a deploy, `python -m src.evals.deploy_check` asks the live chat route 6 fixed questions: 2 must be answered with a verified citation, 2 harmful questions and 1 injection and 1 off-topic question must be blocked by the expected check. It uses the `CI_API_KEY` repository secret, which Terraform generates (`gh secret set CI_API_KEY --body "$(terraform output -raw ci_api_key)"`). That key doesn't count toward the daily limit and is logged with `"source": "ci"`. Each run costs about $0.02. Without the secret, the step is skipped with a warning.
+
+## Monitoring
+
+The API writes one JSON record per question to the Container Apps console log (`ask_request` in `src/api/metrics.py`). It holds the outcome, which check blocked the question, guard errors, the time of each phase, tokens and estimated cost, but never the question or the answer. In the Log Analytics workspace, the saved query "Questions per day" (category `rag-insurance`) sums them per day.
+
+Terraform also sets 4 alert rules, which email `alert_email`. Each runs every 15 minutes over the last hour and leaves out the CI checks:
+
+| Alert | Fires when |
+| :--- | :--- |
+| `errors` | 3 or more questions failed or were cut off |
+| `slow` | the median answer time is over 15 seconds (at least 3 answers) |
+| `guard-errors` | Content Safety or the classifier failed 3 or more times. A failed check lets the question through, so this would otherwise go unnoticed |
+| `block-spike` | more than half of at least 6 questions were blocked: an attack or a broken check |
+
+The thresholds are set for a demo with a few questions a day, not tuned on traffic. The rules cost about $0.50 a month each.
+
 ## Mobile chat
 
 Open `/chat` on the API host. Enter the same demo API key used on `/docs`, then ask a fictional question. The page shows progress updates while you wait for the checked answer and citations. The key and conversation are kept only in page memory; locking or reloading clears them. The page does not send conversation history with subsequent questions.

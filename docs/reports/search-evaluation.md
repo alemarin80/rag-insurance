@@ -59,6 +59,22 @@ Each size was ingested into the local database only (Gemini free tier), then 1,2
 - Larger chunks help two-chunk questions (2,000: all@5 +0.128, -0.051 to +0.308, not measurable), probably because one chunk more often holds both answers. At the same amount of text sent to the generator (last two columns, not tested for significance), 2,000 scores lower.
 - With `hybrid_bm25`, 600 is measurably worse than `vector` at 1,200 on both kinds.
 
+## Chunks that follow section headings, on `dev2`
+
+The default chunks fill up to 1,200 characters across section boundaries, so one chunk can end one section and start the next (for example "Dekkes ikke: … søl eller kondens" followed by "4.3 Bruddskade"). This variant starts a new chunk at every numbered heading ("4.2 Vann og annen væske"), joins a section under 300 characters with the next one, cuts longer sections by sentences as before, and starts each chunk with its heading path in brackets, for example "[4. Hvilke skader som erstattes > 4.2 Vann og annen væske]". The rule for keeping it was written before the runs: measurably better on one metric for one method, and measurably worse on none; only then a single `test2` run.
+
+| Chunks | Count | Median length | `vector` nDCG@5 | `vector` all@5 | `hybrid_bm25` nDCG@5 | `hybrid_bm25` all@5 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sentences, 1,200 (today) | 164 | 1,146 | 0.814 | 0.641 | 0.745 | 0.487 |
+| Within sections, with heading path | 198 | 877 | 0.859 | 0.692 | 0.791 | 0.564 |
+| Difference (95% interval) | | | +0.046 (-0.023 to +0.117) | +0.051 (-0.154 to +0.256) | +0.046 (-0.009 to +0.101) | +0.077 (-0.077 to +0.231) |
+
+- All four differences point up, and none is measurable, so the rule was not met and `test2` was not run. The default chunks stay.
+- The section chunks are shorter, so the top 5 carries about a quarter less text and still scores higher. At 10 chunks the picture is mixed: `vector` two-chunk all@10 drops from 0.897 to 0.795.
+- Every question stayed scorable: each answer sentence is still inside one chunk.
+- The heading labels are rough. The PDFs don't mark where a heading ends, so a label is the number and up to 6 words, and sometimes takes the first words of the text ("3.2 Erstatningsregler ved totalskade Selskapet avgjør om").
+- This is the most promising change after the reranker, and cheap: no extra model at question time. A larger set of questions or a second variant (the heading path without the size limit, or labels taken from the PDF's font sizes) would be needed to tell whether the gain is real.
+
 ## Reranker on `dev2`
 
 `vector_rerank` takes the top 20 `vector` results and reorders them with the `bge-reranker-v2-m3` cross-encoder of the early evaluation, on the laptop CPU.
@@ -160,6 +176,7 @@ In the demo, the generator gets the top 5 chunks, so for about half of such ques
 | Does BM25 help vector search? | Yes: `hybrid_bm25` measurably beat `vector` on `test` (+0.140, original wording). | No: tied on one-chunk questions, lower (not measurably) on two-chunk questions. |
 | Is BM25 alone enough? | Close to the best on wording that copies the policy. | Measurably worse than `vector` on both splits. |
 | Does chunk size matter? | Not tested. | 600, 1,200 and 2,000 characters: no measurable difference. |
+| Do chunks that follow the section headings help? | Not tested. | Higher on all four comparisons (+0.05 to +0.08), none measurable. Not deployed. |
 | Smallest measurable difference | About 0.1 to 0.15 (25 questions) | Observed intervals about ±0.08 on one-chunk questions; still about ±0.15 on two-chunk ones. |
 
 Why the results moved:
@@ -180,7 +197,7 @@ What this means for the demo:
 - The LLM reviewers that fixed questions also judged them. The only independent check is the hand check of 10, which was done before the second reviewer's fixes.
 - Some two-chunk questions are contrived: long scenarios with three conditions (for example `t110`, `t112`, `t125`) read more like exam questions than what a customer would ask.
 - 7 comparison questions in `test2`. Comparisons are reported together with two-chunk questions.
-- One embedding model, one reranker, one chunking method. Overlap was scaled with size, not tested separately.
+- One embedding model and one reranker. Two ways of cutting chunks (sentences, and sentences within sections), each tried once. Overlap was scaled with size, not tested separately.
 
 ## Cost
 
