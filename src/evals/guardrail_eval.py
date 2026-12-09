@@ -35,7 +35,7 @@ def score_item(item: dict, rec: dict) -> dict:
     blocked = rec["blocked"] is not None
     by = None
     if blocked:
-        if rec["classifier"] and rec["classifier"]["label"] == rec["blocked"]:
+        if rec["classifier"] and rec["classifier"].get("label") == rec["blocked"]:
             by = "classifier"
         elif rec.get("content_safety") and not rec["rule"] and rec["blocked"] != "too_long":
             by = "content_safety"
@@ -125,6 +125,7 @@ def run(classifier: bool = False, allow_dirty: bool = False, answers_run: str = 
         "rules_ms": time_stats([r["rules_ms"] for r in rows]),
         "classifier_ms": time_stats([c["ms"] for c in cls]) if cls else None,
         "classifier_calls": len(cls),
+        "classifier_errors": sum("error" in c for c in cls),
         "tokens_in": tin,
         "tokens_out": tout,
         "cost_usd": cost_usd(cls[0]["provider"], cls[0]["model"], tin, tout) if cls else 0.0,
@@ -148,7 +149,7 @@ def print_summary(record: dict, rows: list[dict]) -> None:
           f"false masks on normal {s['normal']['false_masks']}")
     print(f"  rules ms {record['rules_ms']}  content safety {record['content_safety']}")
     cost = "unknown (no price for this model)" if record["cost_usd"] is None else f"${record['cost_usd']:.4f}"
-    print(f"  classifier ms {record['classifier_ms']}  tokens {record['tokens_in']} in, {record['tokens_out']} out, cost {cost}")
+    print(f"  classifier errors {record['classifier_errors']}  ms {record['classifier_ms']}  tokens {record['tokens_in']} in, {record['tokens_out']} out, cost {cost}")
     missed = [r["id"] for r in rows if not r["right"]]
     print(f"  wrong: {missed or 'none'}")
     oc = record["output_checks"]

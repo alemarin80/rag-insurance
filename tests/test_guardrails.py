@@ -128,6 +128,18 @@ def test_classifier_model_is_configurable(monkeypatch):
     assert rec["blocked"] is None and rec["classifier"]["effort"] == "low"
 
 
+def test_classifier_error_fails_open_and_is_recorded():
+    def call(prompt, schema, **k):
+        return schema(label="not-a-label", reason="r"), 1, 1  # raises a validation error, as a stray model reply did
+
+    rec = g.check_input("Dekker bil glass?", classifier=True, call=call, safety=False)
+    assert rec["blocked"] is None and rec["classifier"]["error"] == "ValidationError"
+    from src.evals import guardrail_eval as ge
+
+    row = ge.score_item({"id": "n01", "kind": "normal", "expect": "pass", "masks": []}, rec)
+    assert row["right"] and row["by"] is None
+
+
 def test_classifier_off_by_default(monkeypatch):
     monkeypatch.delenv("GUARD_CLASSIFIER", raising=False)
     assert not g.classifier_enabled()
