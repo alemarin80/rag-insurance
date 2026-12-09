@@ -45,7 +45,7 @@ The diagram has three parts. The sections below follow it from left to right.
 ### Phone demo
 
 - **Chat and API** (`src/api/app.py`): FastAPI runs on Azure Container Apps and serves the chat at `/chat`. The phone sends each question to `POST /ask/stream` and receives status updates while the API searches, generates, and checks the answer. The answer and citations arrive only after the checks finish, so the phone never shows a draft. `/ask` returns the same result as JSON. In one live test, the first update arrived after 0.53 seconds and the checked answer, with two citations, after 7.11 seconds. That shows the app gave feedback while I waited, not how long a typical request takes.
-- **Input guardrail** (`src/guardrails.py`): Before search, it masks personal data such as national ID and phone numbers, and blocks prompt injections and off-topic questions. A blocked question gets a refusal without a search.
+- **Input guardrail** (`src/guardrails.py`): Before search, it masks personal data such as national ID and phone numbers, and blocks prompt injections, harmful questions and off-topic questions, using rules, Azure AI Content Safety and an LLM classifier, cheapest first. A blocked question gets a refusal without a search. On 62 test questions it blocked all 10 harmful ones and none of 8 insurance questions about assault, theft or fire.
 - **Output guardrail** (`src/guardrails.py`): After generation, it checks that each citation points to a retrieved chunk and that the answer is in Norwegian. If a check fails, the phone gets a refusal instead of the draft answer. See [Guardrails](docs/reports/answer-evaluation.md#guardrails).
 
 The [deployment guide](docs/deployment.md) covers the hosted setup, release checks, access controls, and budget alerts.

@@ -166,6 +166,22 @@ resource "azurerm_container_app" "api" {
         value = azurerm_cognitive_account.content_safety.endpoint
       }
       env {
+        name  = "GUARD_CLASSIFIER"
+        value = "1"
+      }
+      env {
+        name  = "GUARD_PROVIDER"
+        value = "azure"
+      }
+      env {
+        name  = "GUARD_MODEL"
+        value = var.model_name
+      }
+      env {
+        name  = "GUARD_EFFORT"
+        value = "low" # gpt-5.4-mini rejects "minimal"
+      }
+      env {
         name  = "DAILY_LIMIT"
         value = tostring(var.daily_limit)
       }
