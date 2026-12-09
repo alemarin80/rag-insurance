@@ -247,6 +247,52 @@ So, on these answers, Ragas adds no information that the free checks in code and
 - One grader at minimal reasoning effort. A stronger grader, or Norwegian prompts, might misread less; neither was tested.
 - Ragas ran as shipped. Dropping bare "Ja." and "Nei." statements would lift some scores, but that is a change to the tool, not a test of it.
 
+## Answer relevancy (step 14b)
+
+Step 14 left relevance, whether the answer addresses the question, unmeasured. Ragas `answer_relevancy` has the grader write a question from the answer 3 times and flag noncommittal answers. The score is the mean cosine similarity between the embeddings of those questions and the real question, or 0 if all 3 are flagged noncommittal ([spec](../specs/step14b-answer-relevancy.md)).
+
+`python -m src.evals.ragas_eval run --metrics answer_relevancy --repeats 3` scored the same 20 saved answers with `gpt-5-nano` and `text-embedding-3-small`. Run `20261208T101520350296Z-ragas`:
+
+| Answers | Items | Mean |
+| :--- | ---: | ---: |
+| Human grade `correct` | 12 | 0.50 |
+| Human grade `partly` (`q029`, `q092`) | 2 | 0.58 |
+| Human grade `wrong` (`q046`) | 1 | 0.39 |
+| Traps (all refused, all `correct`) | 5 | 0.33 |
+
+- **The score doesn't follow the human grades.** Correct answers score lower on average than partly correct ones, and the range for correct answers (0.37 to 0.70) covers both partly correct answers and the wrong one.
+- **It mostly measures language.** 174 of the 180 questions the grader wrote are in English; the real questions are in Norwegian. For `q016`, the one Norwegian question scored 0.84 and two English questions with the same meaning scored 0.55 and 0.58. The median similarity is 0.51.
+- **Long answers score low.** `q071` answers a long, informal question with a numbered plan. The written questions summarize the plan, and the answer scores 0.37, though it's graded `correct`.
+- **The noncommittal flag is inconsistent.** Two traps (`t01`, `t03`) had all 3 written questions flagged in every run and score 0. The other three refusals, and the refusal in `q046`, never had all 3 flagged, so they score 0.38 to 0.63.
+- **Spread:** 18 of 20 items changed between runs, by up to 0.11, less than step 14's metrics.
+- **Cost and time:** 180 grader calls, $0.0104 for 3 runs including embeddings, 149 seconds.
+
+### With Norwegian questions
+
+All 20 questions and answers are in Norwegian, so a second run adds one sentence to Ragas's instruction: "Write the question in Norwegian." (`--norwegian`). Run `20261209T093841307928Z-ragas`, otherwise the same:
+
+| Answers | Items | As shipped | Norwegian questions |
+| :--- | ---: | ---: | ---: |
+| Human grade `correct` | 12 | 0.50 | 0.71 |
+| Human grade `partly` (`q029`, `q092`) | 2 | 0.58 | 0.77 |
+| Human grade `wrong` (`q046`) | 1 | 0.39 | 0.51 |
+| Traps (all refused, all `correct`) | 5 | 0.33 | 0.51 |
+
+- All 180 written questions are now Norwegian, and the median similarity rises from 0.51 to 0.75. For `q016`, the three questions score 0.78 to 0.86.
+- The order doesn't change. Partly correct answers still score above correct ones. The wrong answer, `q046`, is now the lowest answerable item (0.51, against 0.54 for the lowest correct one), but one answer can't show that the score separates them.
+- Correct answers still range widely, from 0.54 (`q017`) to 0.97 (`q031`). `q017` is a long, informal question with several details (age, animal damage, private use, legal aid), and each written question covers only part of it.
+- The noncommittal flag behaves as before: `t01` and `t03` score 0, the other three refusals 0.81 to 0.91.
+- Cost: $0.0109 for 3 runs.
+
+So the instruction removes the language effect, but the score still doesn't follow the human grades. That comparison is only a partial test: the human grades judge correctness, and an answer can be on topic and still wrong. `q092` answers exactly what was asked but misreads the rule, so its high score (0.84) may be right. Without a relevance grade per answer, the metric is unproven here, not disproven. The written questions are more useful than the score: read side by side with the real question, they show what each answer addresses. In the answers read (`q016`, `q017`, `q046`, `q071`, `q092`, `t01`, `t02`), every written question is about the topic asked.
+
+### Known flaws
+
+- Same 20 answers as step 14, with only 3 not graded correct.
+- No human relevance grades. The human grades judge correctness, which is a different question.
+- The second run changes Ragas's prompt, so it tests an adapted metric, not the tool as shipped.
+- Not every written question was read; the claim that they stay on topic rests on 7 answers.
+
 ## Agent (step 15)
 
 `ask()` searches once with the question and answers from the top 5 chunks. Step 15 adds an agent that decides for itself what to search, how often, and when to answer, and scores it on the same 20 questions ([spec](../specs/step15-agent.md)). For example, for `q083` (a long, informal question about damage to a neighbour's things) the agent searched for `ansvar skade andres eiendom nabo leie passe på ansvar dekning` instead of the question's own words.

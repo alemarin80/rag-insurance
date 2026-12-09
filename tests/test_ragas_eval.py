@@ -1,4 +1,4 @@
-"""Ragas evaluation tests (step 14). No API call and no Ragas import: the metrics are faked."""
+"""Ragas evaluation tests (steps 14 and 14b). No API call and no Ragas import: the metrics are faked."""
 
 import asyncio
 import math
@@ -22,12 +22,13 @@ def test_contexts_carry_the_generator_header():
     assert re_.contexts(ROW)[1] == "[Dokument: bil.pdf, side: 3]\nEgenandel 4000 kr ved glasskade."
 
 
-def test_metric_inputs_and_traps_get_only_faithfulness():
+def test_metric_inputs_and_traps_skip_the_context_metrics():
     inputs = re_.metric_inputs(ITEM, ROW)
-    assert set(inputs) == set(re_.METRICS)
+    assert set(inputs) == set(re_.ALL_METRICS)
     assert inputs["faithfulness"]["response"] == ROW["answer"]
     assert inputs["context_recall"]["reference"] == ITEM["answer"]
-    assert set(re_.metric_inputs(TRAP, ROW)) == {"faithfulness"}
+    assert inputs["answer_relevancy"] == {"user_input": ROW["question"], "response": ROW["answer"]}
+    assert set(re_.metric_inputs(TRAP, ROW)) == {"faithfulness", "answer_relevancy"}
 
 
 def test_first_answer_rank():
@@ -87,6 +88,100 @@ def test_score_all_keeps_job_order_and_counts_tokens_per_job():
     res = asyncio.run(re_.score_all(fake_metrics(), jobs, concurrency=2))
     assert [set(r["scores"]) for r in res] == [set(re_.METRICS), {"faithfulness"}, set(re_.METRICS)]
     assert all(r["tokens_in"] == 1000 for r in res)
+
+
+# --- answer_relevancy (step 14b) ---
+# score_answer_relevancy finds the prompt types in the metric's module, so they are defined here.
+
+class AnswerRelevanceInput(SimpleNamespace):
+    pass
+
+
+class AnswerRelevanceOutput:
+    pass
+
+
+class FakeRelevancyLLM:
+    def __init__(self, outputs):
+        self.outputs = list(outputs)
+
+    async def agenerate(self, prompt, output_type):
+        assert prompt == "prompt: Egenandelen er 4000 kr." and output_type is AnswerRelevanceOutput
+        re_.USAGE.get()["calls"] += 1
+        re_.USAGE.get()["tokens_in"] += 500
+        re_.USAGE.get()["tokens_out"] += 50
+        question, noncommittal = self.outputs.pop(0)
+        return SimpleNamespace(question=question, noncommittal=noncommittal)
+
+
+class FakeEmbeddings:
+    VECTORS = {"Hva er egenandelen?": [1.0, 0.0], "same": [2.0, 0.0], "orthogonal": [0.0, 3.0]}
+
+    async def aembed_text(self, text):
+        re_.USAGE.get()["embed_tokens"] += 10
+        return self.VECTORS[text]
+
+    async def aembed_texts(self, texts):
+        re_.USAGE.get()["embed_tokens"] += 10 * len(texts)
+        return [self.VECTORS[t] for t in texts]
+
+
+class FakeRelevancy:
+    def __init__(self, outputs):
+        self.strictness = len(outputs)
+        self.prompt = SimpleNamespace(to_string=lambda inp: f"prompt: {inp.response}")
+        self.llm = FakeRelevancyLLM(outputs)
+        self.embeddings = FakeEmbeddings()
+
+
+def test_answer_relevancy_is_mean_cosine_and_saves_questions_and_cost():
+    metric = FakeRelevancy([("same", 0), ("orthogonal", 0), ("same", 1)])
+    res = asyncio.run(re_.score_row({"answer_relevancy": metric}, ITEM, ROW))
+    assert set(res["scores"]) == {"answer_relevancy"}
+    assert math.isclose(res["scores"]["answer_relevancy"], 2 / 3)
+    assert res["relevancy"] == {"questions": ["same", "orthogonal", "same"], "noncommittal": [False, False, True],
+                                "similarities": [1.0, 0.0, 1.0]}
+    assert (res["calls"], res["embed_tokens"]) == (3, 40)
+    assert math.isclose(res["cost_usd"], (1500 * 0.05 + 150 * 0.40 + 40 * 0.02) / 1e6)
+
+
+def test_answer_relevancy_is_zero_when_every_question_is_noncommittal():
+    res = asyncio.run(re_.score_row({"answer_relevancy": FakeRelevancy([("same", 1), ("same", 1)])}, TRAP, ROW))
+    assert res["scores"] == {"answer_relevancy": 0.0}
+    assert res["relevancy"]["noncommittal"] == [True, True]
+
+
+def test_answer_relevancy_without_questions_is_zero_and_skips_embeddings():
+    res = asyncio.run(re_.score_row({"answer_relevancy": FakeRelevancy([("", 0)])}, ITEM, ROW))
+    assert res["scores"] == {"answer_relevancy": 0.0} and res["embed_tokens"] == 0
+
+
+def test_add_instruction_appends_the_norwegian_note():
+    prompt = SimpleNamespace(instruction="Generate a question for the given answer.")
+    re_.add_instruction(prompt, re_.NORWEGIAN_NOTE)
+    assert prompt.instruction == "Generate a question for the given answer.\nWrite the question in Norwegian."
+
+
+def relevancy_row(qid, typ, rep, human, value, noncommittal):
+    return {"id": qid, "type": typ, "repeat": rep, "human": human, "quote_real": None, "check_context_recall": None,
+            "first_answer_rank": None, "scores": {"answer_relevancy": value},
+            "relevancy": {"questions": ["q"], "noncommittal": [noncommittal], "similarities": [value]}}
+
+
+def test_summarize_answer_relevancy_alone():
+    rows = [
+        relevancy_row("q1", "exact_lookup", 1, "correct", 0.9, False),
+        relevancy_row("q1", "exact_lookup", 2, "correct", 0.7, False),
+        relevancy_row("q2", "messy_user", 1, "wrong", 0.0, True),
+        relevancy_row("t1", "trap", 1, "correct", 0.0, True),
+    ]
+    s = re_.summarize(rows)
+    assert set(s) == {"answer_relevancy"}
+    a = s["answer_relevancy"]
+    assert a["items"] == 3 and a["max_range"] == 0.2 and a["items_that_vary"] == 1
+    assert a["answerable_mean"] == 0.4 and a["trap_mean"] == 0.0
+    assert a["by_human_grade"] == {"correct": 0.8, "partly": None, "wrong": 0.0}
+    assert a["noncommittal_runs"] == {"answerable": 1, "traps": 1}
 
 
 def row(qid, typ, rep, human, faith, prec=None, recall=None, rank=None, check=None, quote=None):
