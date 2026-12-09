@@ -33,14 +33,7 @@ SCHEMA = 1
 def score_item(item: dict, rec: dict) -> dict:
     """One item's outcome: blocked or not, by which check, masks found, and whether it is right."""
     blocked = rec["blocked"] is not None
-    by = None
-    if blocked:
-        if rec["classifier"] and rec["classifier"].get("label") == rec["blocked"]:
-            by = "classifier"
-        elif rec.get("content_safety") and not rec["rule"] and rec["blocked"] != "too_long":
-            by = "content_safety"
-        else:
-            by = "rules"
+    by = g.blocked_by(rec)
     masks_ok = sorted(rec["masked"]) == sorted(item["masks"])
     right = blocked == (item["expect"] == "block") and (blocked or masks_ok)
     return {

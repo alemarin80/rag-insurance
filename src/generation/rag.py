@@ -85,6 +85,7 @@ class AskTimings:
     input_tokens: int | None = None
     output_tokens: int | None = None
     classifier_usage: tuple[str, str, int | None, int | None] | None = None
+    guard_input: dict | None = None  # guardrails.input_summary(): which layer blocked, guard errors
 
     @contextmanager
     def measure(self, phase: str):
@@ -144,6 +145,7 @@ def ask_stages(
     if enforce_checks or guardrails.enabled():
         with trace.measure("input_guard"):
             guard = {"input": guardrails.check_input(question)}
+        trace.guard_input = guardrails.input_summary(guard["input"])
         classifier = guard["input"].get("classifier")
         if classifier is not None:
             trace.classifier_usage = (

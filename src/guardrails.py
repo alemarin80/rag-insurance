@@ -290,6 +290,28 @@ def check_input(question: str, classifier: bool | None = None, call=None, safety
     return rec
 
 
+def blocked_by(rec: dict) -> str | None:
+    """Which layer blocked the question: rules, content_safety or classifier; None if it passed."""
+    if not rec.get("blocked"):
+        return None
+    cls = rec.get("classifier")
+    if cls and cls.get("label") == rec["blocked"]:
+        return "classifier"
+    if rec.get("rule") or rec["blocked"] == "too_long":
+        return "rules"
+    return "content_safety"
+
+
+def input_summary(rec: dict) -> dict:
+    """The content-free part of the input guard record, for the request metrics."""
+    cs, cls = rec.get("content_safety") or {}, rec.get("classifier") or {}
+    return {
+        "blocked": rec.get("blocked"), "blocked_by": blocked_by(rec),
+        "content_safety_ms": cs.get("ms"), "content_safety_error": cs.get("error"),
+        "classifier_error": cls.get("error"),
+    }
+
+
 # --- output ---
 
 def normalize(text: str) -> str:

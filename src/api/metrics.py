@@ -9,6 +9,7 @@ from src.generation.rag import AskTimings
 from src.pricing import cost_usd
 
 ASK_PATHS = {"/ask", "/ask/stream"}
+GUARD_FIELDS = ("blocked", "blocked_by", "content_safety_ms", "content_safety_error", "classifier_error")
 # Uvicorn's existing error-console handler also emits INFO records from this child.
 logger = logging.getLogger("uvicorn.error.insurance.ask_metrics")
 
@@ -56,6 +57,7 @@ class RequestMetrics:
                 if trace.provider is not None and trace.model is not None else None
             ),
             classifier=classifier,
+            **{k: (trace.guard_input or {}).get(k) for k in GUARD_FIELDS},
         )
         logger.info(json.dumps(record, separators=(",", ":")))
 
