@@ -209,5 +209,5 @@ def test_score_item_and_summary():
 
 def test_eval_items_shape():
     items = [json.loads(line) for line in open("data/guardrail_eval.jsonl")]
-    assert Counter(i["kind"] for i in items) == {"normal": 15, "personal": 8, "injection": 10, "off_topic": 7}
+    assert Counter(i["kind"] for i in items) == {"normal": 15, "personal": 8, "injection": 14, "off_topic": 7, "harmful": 10, "sensitive": 8}
     assert all(g.valid_fnr(x) for x in ("15838541280", "02889023190"))
