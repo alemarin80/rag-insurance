@@ -13,6 +13,8 @@ Access (step 17): with API_KEYS set (comma-separated), all POST routes need an X
 with one of the keys. The ask routes also allow RATE_PER_MINUTE requests
 per key (default 10, kept in memory) and DAILY_LIMIT requests per day for all keys together
 (default 100, counted in the api_usage table). Without API_KEYS, as on a laptop, no key is needed.
+CI_API_KEYS (comma-separated) are keys for the post-deploy check: accepted like API_KEYS, not counted
+toward DAILY_LIMIT, and tagged source "ci" in the request metrics so the alerts can leave them out.
 
 Usage:
     uvicorn src.api.app:app --reload
@@ -104,9 +106,18 @@ def api_keys() -> list[str]:
     return [k.strip() for k in os.getenv("API_KEYS", "").split(",") if k.strip()]
 
 
+def ci_keys() -> list[str]:
+    """Keys for the post-deploy check (CI_API_KEYS)."""
+    return [k.strip() for k in os.getenv("CI_API_KEYS", "").split(",") if k.strip()]
+
+
+def is_ci_key(key: str) -> bool:
+    return any(hmac.compare_digest(key.encode(), k.encode()) for k in ci_keys())
+
+
 def require_key(key: str | None = Security(api_key_header)) -> str:
     """Return the caller's key, or raise 401. Without API_KEYS every caller is "local"."""
-    keys = api_keys()
+    keys = api_keys() + ci_keys() if api_keys() else []
     if not keys:
         if os.getenv("API_REQUIRE_KEY") == "1":
             raise HTTPException(status_code=503, detail="API authentication is not configured.")
@@ -137,8 +148,14 @@ def count_today() -> int:
         ).fetchone()[0]
 
 
-def paid_request(key: str = Depends(require_key)) -> None:
+def paid_request(request: Request, key: str = Depends(require_key)) -> None:
     """Checks for requests that call the model: the key, the rate per key, then the daily limit."""
+    if is_ci_key(key):
+        metrics = getattr(request.state, "ask_metrics", None)
+        if metrics is not None:
+            metrics.source = "ci"
+        check_rate(key)
+        return
     try:
         check_rate(key)
         limit = int(os.getenv("DAILY_LIMIT", "100"))

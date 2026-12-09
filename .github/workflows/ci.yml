@@ -150,3 +150,23 @@ jobs:
             --data '{"question":"Deployment probe"}' "https://$fqdn/ask")
           [[ "$status" == 401 ]]
           echo "Verified $revision: health 200, unauthenticated ask 401."
+      # 6 fixed questions through the live chat route: 2 answered with a verified citation, 2 harmful,
+      # 1 injection and 1 off-topic blocked. The CI key skips the daily limit and is tagged "ci" in the logs.
+      - uses: actions/setup-python@v5
+        if: steps.head.outputs.deploy == 'true'
+        with:
+          python-version: "3.11"
+      - name: Live check with fixed questions
+        if: steps.head.outputs.deploy == 'true'
+        env:
+          CI_API_KEY: ${{ secrets.CI_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CI_API_KEY" ]]; then
+            echo "::warning::The CI_API_KEY secret is not set, so the live check was skipped."
+            exit 0
+          fi
+          pip install --quiet requests==2.34.2
+          fqdn=$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_CONTAINER_APP" \
+            --query properties.configuration.ingress.fqdn --output tsv --only-show-errors)
+          DEMO_URL="https://$fqdn" python -m src.evals.deploy_check

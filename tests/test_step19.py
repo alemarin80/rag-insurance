@@ -271,6 +271,26 @@ def test_rule_block_is_recorded_as_rules(service, caplog):
     assert record["content_safety_ms"] is None and record["classifier_error"] is None
 
 
+def test_ci_key_skips_the_daily_count_and_is_tagged_in_the_metrics(service, monkeypatch, caplog):
+    client, calls, _ = service
+    monkeypatch.setenv("CI_API_KEYS", "ci-key")
+    with caplog.at_level(logging.INFO):
+        assert ask(client, key="ci-key").status_code == 200
+        assert ask(client).status_code == 200
+    ci, user = metric_records(caplog)
+    assert ci["source"] == "ci" and user["source"] == "user"
+    assert calls["quota"] == 1  # only the user's question counts toward DAILY_LIMIT
+    assert "ci-key" not in caplog.text
+
+
+def test_ci_key_alone_does_not_open_the_api(service, monkeypatch):
+    client, _, _ = service
+    monkeypatch.setenv("CI_API_KEYS", "ci-key")
+    assert ask(client, key="other").status_code == 401
+    monkeypatch.setenv("CI_API_KEYS", "")
+    assert ask(client, key="ci-key").status_code == 401
+
+
 def test_validation_error_retains_usage_if_available(service, monkeypatch, caplog):
     client, _, _ = service
     monkeypatch.setenv("LLM_MODEL", "unknown-price")
