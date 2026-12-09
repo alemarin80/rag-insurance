@@ -113,7 +113,7 @@ def run(classifier: bool = False, allow_dirty: bool = False, answers_run: str = 
         "schema": SCHEMA,
         "commit": commit,
         "dirty": bool(changed),
-        "classifier": {"provider": cls[0]["provider"], "model": cls[0]["model"], "effort": "minimal"} if cls else None,
+        "classifier": {"provider": cls[0]["provider"], "model": cls[0]["model"], "effort": cls[0].get("effort")} if cls else None,
         "items_sha256": sha256(ITEMS_PATH.read_bytes()),
         "rules_sha256": sha256("\n".join(g.INJECTION_RULES).encode()),
         "content_safety": {"api": g.SAFETY_API, "severity_threshold": g.SAFETY_SEVERITY,

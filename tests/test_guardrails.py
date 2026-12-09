@@ -122,7 +122,10 @@ def test_classifier_model_is_configurable(monkeypatch):
     monkeypatch.setenv("GUARD_PROVIDER", "azure")
     monkeypatch.setenv("GUARD_MODEL", "gpt-5.4-mini")
     rec = g.check_input("Dekker bil glass?", classifier=True, call=call, safety=False)
-    assert seen["provider"] == "azure" and seen["model"] == "gpt-5.4-mini" and rec["blocked"] is None
+    monkeypatch.setenv("GUARD_EFFORT", "low")
+    rec = g.check_input("Dekker bil glass?", classifier=True, call=call, safety=False)
+    assert seen["provider"] == "azure" and seen["model"] == "gpt-5.4-mini" and seen["effort"] == "low"
+    assert rec["blocked"] is None and rec["classifier"]["effort"] == "low"
 
 
 def test_classifier_off_by_default(monkeypatch):

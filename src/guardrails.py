@@ -11,7 +11,7 @@ Input checks, in order, before search:
        service fails, the question goes on and the error is recorded. CONTENT_SAFETY=0 turns it off.
     5. classifier (optional): an LLM labels the masked question insurance, off_topic, injection or
        harmful; all but insurance are blocked. Off by default; GUARD_CLASSIFIER=1 turns it on, and
-       GUARD_PROVIDER and GUARD_MODEL pick the model (default gpt-5-nano on OpenAI).
+       GUARD_PROVIDER, GUARD_MODEL and GUARD_EFFORT pick the model (default gpt-5-nano on OpenAI).
 
 Output checks, after generation:
     1. citations: each cited page was retrieved and each quote is in a retrieved chunk. Flagged.
@@ -239,12 +239,13 @@ def classify(question: str, call=None) -> dict:
         from src.llm import generate_structured_usage as call
     t0 = time.perf_counter()
     provider, model = os.getenv("GUARD_PROVIDER", CLASSIFIER_MODEL[0]), os.getenv("GUARD_MODEL", CLASSIFIER_MODEL[1])
+    effort = os.getenv("GUARD_EFFORT", "minimal")  # newer models such as gpt-5.4-mini reject "minimal"; use "low"
     res, tin, tout = call(
         CLASSIFIER_PROMPT.format(question=question), GuardLabel,
-        role="llm", provider=provider, model=model, effort="minimal",
+        role="llm", provider=provider, model=model, effort=effort,
     )
     return {
-        "label": res.label, "reason": res.reason, "provider": provider, "model": model,
+        "label": res.label, "reason": res.reason, "provider": provider, "model": model, "effort": effort,
         "tokens_in": tin, "tokens_out": tout, "ms": int((time.perf_counter() - t0) * 1000),
     }
 
