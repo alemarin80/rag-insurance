@@ -345,7 +345,7 @@ So, by the human grades, the agent answers about as well as `ask()` on these 20 
 
 ## Old end-to-end evaluation
 
-`python -m src.evals.run_eval` scores whole answers, not search alone. A simulator LLM wrote 18 questions in `data/eval_set.json`: 15 from randomly drawn chunks and 3 trap questions that the policies don't answer. For each retrieval mode, the generator answers from the top 5 chunks, and a judge LLM scores faithfulness and relevance. Results, latency and tokens go to the `eval_logs` table. [Answer evaluation](#answer-evaluation-step-6) replaces it.
+`python -m src.evals.run_eval` scores whole answers, not search alone. A simulator LLM wrote 18 questions in `data/eval_set.json`: 15 from randomly drawn chunks and 3 trap questions that the policies don't answer. For each retrieval mode, the generator answers from the top 5 chunks, and a judge LLM scores faithfulness and relevance. Results, latency and tokens go to the `eval_logs` table. [Answer evaluation](#answer-evaluation) replaces it.
 
 | Mode | Recall@5 | Faithfulness | Relevance | Average latency |
 | :--- | :---: | :---: | :---: | :---: |
