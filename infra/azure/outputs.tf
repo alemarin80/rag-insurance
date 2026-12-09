@@ -7,3 +7,7 @@ output "openai_endpoint" {
   description = "AZURE_OPENAI_ENDPOINT for evaluation runs from the laptop."
   value       = azurerm_cognitive_account.openai.endpoint
 }
+output "content_safety_endpoint" {
+  description = "CONTENT_SAFETY_ENDPOINT for guardrail runs from the laptop."
+  value       = azurerm_cognitive_account.content_safety.endpoint
+}

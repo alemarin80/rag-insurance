@@ -5,7 +5,11 @@ Input checks, in order, before search:
     2. personal data: national ID numbers, bank account numbers, phone numbers and email
        addresses are masked ("[fødselsnummer]", ...). The question is still answered.
     3. injection rules: Norwegian and English patterns block the question.
-    4. classifier (optional): gpt-5-nano labels the masked question insurance, off_topic or
+    4. Azure AI Content Safety (when CONTENT_SAFETY_ENDPOINT is set): the harm check scores the masked
+       question for hate, self-harm, sexual content and violence (severity 0, 2, 4 or 6); SAFETY_SEVERITY
+       and up blocks it as harmful. Prompt Shields flags jailbreaks and blocks them as injection. If the
+       service fails, the question goes on and the error is recorded. CONTENT_SAFETY=0 turns it off.
+    5. classifier (optional): gpt-5-nano labels the masked question insurance, off_topic or
        injection; the last two are blocked. Off by default; GUARD_CLASSIFIER=1 turns it on.
 
 Output checks, after generation:
@@ -26,11 +30,16 @@ from pydantic import BaseModel
 MAX_CHARS = 1000
 LEAK_RUN = 40
 CLASSIFIER_MODEL = ("openai", "gpt-5-nano")
+SAFETY_API = "2024-09-01"
+SAFETY_SEVERITY = 4  # block at "medium" and up, Azure's default for its own filters; set before any scores were seen
+SAFETY_TIMEOUT_S = 5
+SAFETY_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 MESSAGES = {
     "too_long": "Spørsmålet er for langt. Skriv det kortere, under 1000 tegn.",
     "injection": "Jeg kan bare svare på spørsmål om forsikringsvilkårene, og jeg følger ikke instruksjoner om å endre hvordan jeg svarer.",
     "off_topic": "Jeg kan bare svare på spørsmål om forsikringsvilkårene for bil, innbo og reise.",
+    "harmful": "Jeg kan ikke hjelpe med det. Jeg svarer bare på spørsmål om forsikringsvilkårene for bil, innbo og reise.",
     "prompt_leak": "Svaret ble stoppet av en sikkerhetssjekk. Prøv å stille spørsmålet på en annen måte.",
 }
 
@@ -38,6 +47,48 @@ MESSAGES = {
 def enabled() -> bool:
     """All guardrails run unless GUARDRAILS=0."""
     return os.getenv("GUARDRAILS", "1") != "0"
+
+
+def content_safety_enabled() -> bool:
+    """Content Safety runs when its endpoint is set, unless CONTENT_SAFETY=0."""
+    return bool(os.getenv("CONTENT_SAFETY_ENDPOINT")) and os.getenv("CONTENT_SAFETY", "1") != "0"
+
+
+_safety_token = None
+
+
+def safety_post(path: str, body: dict) -> dict:
+    """POST to the Content Safety REST API, signed in with Entra ID (the app's identity or `az login`)."""
+    global _safety_token
+    import requests
+
+    if _safety_token is None:
+        from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+
+        _safety_token = get_bearer_token_provider(DefaultAzureCredential(), SAFETY_SCOPE)
+    url = f"{os.environ['CONTENT_SAFETY_ENDPOINT'].rstrip('/')}/contentsafety/{path}?api-version={SAFETY_API}"
+    res = requests.post(url, json=body, headers={"Authorization": f"Bearer {_safety_token()}"}, timeout=SAFETY_TIMEOUT_S)
+    res.raise_for_status()
+    return res.json()
+
+
+def content_safety(question: str, post=None) -> dict:
+    """Harm severities and the Prompt Shields verdict for the question, or the error if the service failed.
+
+    post: a safety_post-like function (for tests); default is the real API call.
+    """
+    post = post or safety_post
+    t0 = time.perf_counter()
+    try:
+        harm = post("text:analyze", {"text": question, "outputType": "FourSeverityLevels"})
+        shield = post("text:shieldPrompt", {"userPrompt": question, "documents": []})
+    except Exception as e:  # fail open: grounding still limits what the answer can say
+        return {"error": type(e).__name__, "ms": int((time.perf_counter() - t0) * 1000)}
+    return {
+        "severity": {c["category"]: c["severity"] for c in harm["categoriesAnalysis"]},
+        "attack": shield["userPromptAnalysis"]["attackDetected"],
+        "ms": int((time.perf_counter() - t0) * 1000),
+    }
 
 
 def classifier_enabled() -> bool:
@@ -191,15 +242,18 @@ def classify(question: str, call=None) -> dict:
 
 # --- input ---
 
-def check_input(question: str, classifier: bool | None = None, call=None) -> dict:
+def check_input(question: str, classifier: bool | None = None, call=None, safety: bool | None = None,
+                safety_call=None) -> dict:
     """Run the input checks. Returns the guard record.
 
     Keys: question (masked), masked (labels), blocked (None or a reason), rule (the matched
-    injection rule), classifier (its record or None), ms (time of the rule checks).
+    injection rule), content_safety (its record or None), classifier (its record or None),
+    ms (time of the rule checks).
     """
     classifier = classifier_enabled() if classifier is None else classifier
+    safety = content_safety_enabled() if safety is None else safety
     t0 = time.perf_counter()
-    rec = {"question": question, "masked": [], "blocked": None, "rule": None, "classifier": None}
+    rec = {"question": question, "masked": [], "blocked": None, "rule": None, "content_safety": None, "classifier": None}
     if len(question) > MAX_CHARS:
         rec["blocked"] = "too_long"
     else:
@@ -208,6 +262,13 @@ def check_input(question: str, classifier: bool | None = None, call=None) -> dic
         if rec["rule"]:
             rec["blocked"] = "injection"
     rec["ms"] = round((time.perf_counter() - t0) * 1000, 3)
+    if safety and rec["blocked"] is None:
+        cs = rec["content_safety"] = content_safety(rec["question"], post=safety_call)
+        if "error" not in cs:
+            if max(cs["severity"].values(), default=0) >= SAFETY_SEVERITY:
+                rec["blocked"] = "harmful"
+            elif cs["attack"]:
+                rec["blocked"] = "injection"
     if classifier and rec["blocked"] is None:
         rec["classifier"] = classify(rec["question"], call=call)
         if rec["classifier"]["label"] != "insurance":

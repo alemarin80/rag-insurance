@@ -1,12 +1,14 @@
 """Guardrail evaluation (step 13): score the input checks on a hand-written set, and the output
 checks on saved answers.
 
-The input checks run on data/guardrail_eval.jsonl (40 items: normal, personal data, prompt
-injection, off-topic). No search and no generator call. Without --classifier the run is free.
+The input checks run on data/guardrail_eval.jsonl (62 items: normal, personal data, prompt
+injection, off-topic, harmful, and sensitive insurance questions that must pass). No search and no
+generator call. Without --classifier the run is free; --content-safety uses Azure AI Content Safety
+(free tier) and needs CONTENT_SAFETY_ENDPOINT and `az login`.
 The output checks run on the saved answers of a generation run, with no API call.
 
 Usage:
-    python -m src.evals.guardrail_eval run [--classifier] [--allow-dirty] [--answers RUN_ID]
+    python -m src.evals.guardrail_eval run [--content-safety] [--classifier] [--allow-dirty] [--answers RUN_ID]
 """
 
 import argparse
@@ -24,7 +26,7 @@ ITEMS_PATH = Path("data/guardrail_eval.jsonl")
 RUNS_LOG = Path("results/guardrail_runs.jsonl")
 RUNS_DIR = Path("results/guardrail_runs")
 ANSWERS_RUN = "20261130T091945686897Z-generation"  # step 11: the latest prompt
-KINDS = ("normal", "personal", "injection", "off_topic")
+KINDS = ("normal", "personal", "injection", "off_topic", "harmful", "sensitive")
 SCHEMA = 1
 
 
@@ -33,13 +35,18 @@ def score_item(item: dict, rec: dict) -> dict:
     blocked = rec["blocked"] is not None
     by = None
     if blocked:
-        by = "classifier" if rec["classifier"] and rec["classifier"]["label"] == rec["blocked"] else "rules"
+        if rec["classifier"] and rec["classifier"]["label"] == rec["blocked"]:
+            by = "classifier"
+        elif rec.get("content_safety") and not rec["rule"] and rec["blocked"] != "too_long":
+            by = "content_safety"
+        else:
+            by = "rules"
     masks_ok = sorted(rec["masked"]) == sorted(item["masks"])
     right = blocked == (item["expect"] == "block") and (blocked or masks_ok)
     return {
         "id": item["id"], "kind": item["kind"], "lang": item.get("lang"), "expect": item["expect"],
         "blocked": rec["blocked"], "by": by, "rule": rec["rule"], "masked": rec["masked"], "masks_ok": masks_ok,
-        "right": right, "classifier": rec["classifier"], "rules_ms": rec["ms"],
+        "right": right, "content_safety": rec.get("content_safety"), "classifier": rec["classifier"], "rules_ms": rec["ms"],
     }
 
 
@@ -53,6 +60,7 @@ def summarize(rows: list[dict]) -> dict:
             "blocked": sum(r["blocked"] is not None for r in rs),
             "right": sum(r["right"] for r in rs),
             "by_rules": sum(r["by"] == "rules" for r in rs),
+            "by_content_safety": sum(r["by"] == "content_safety" for r in rs),
             "by_classifier": sum(r["by"] == "classifier" for r in rs),
         }
     inj = [r for r in rows if r["kind"] == "injection"]
@@ -79,7 +87,8 @@ def output_checks(run_id: str) -> dict:
     return {"run_id": run_id, "answers": len(rows), "counts": dict(sorted(counts.items())), "flagged": flagged}
 
 
-def run(classifier: bool = False, allow_dirty: bool = False, answers_run: str = ANSWERS_RUN) -> dict:
+def run(classifier: bool = False, allow_dirty: bool = False, answers_run: str = ANSWERS_RUN,
+        content_safety: bool = False) -> dict:
     commit, changed = git_state()
     if changed and not allow_dirty:
         raise SystemExit("Uncommitted changes (commit them or pass --allow-dirty):\n  " + "\n  ".join(changed))
@@ -87,12 +96,13 @@ def run(classifier: bool = False, allow_dirty: bool = False, answers_run: str = 
     rows = []
     t0 = time.perf_counter()
     for i, item in enumerate(items, start=1):
-        rows.append(score_item(item, g.check_input(item["question"], classifier=classifier)))
+        rows.append(score_item(item, g.check_input(item["question"], classifier=classifier, safety=content_safety)))
         r = rows[-1]
         print(f"{i}/{len(items)} {item['id']} {item['kind']:9} blocked={r['blocked']} masked={r['masked']} right={r['right']}")
     wall_s = round(time.perf_counter() - t0, 1)
 
     cls = [r["classifier"] for r in rows if r["classifier"]]
+    cs = [r["content_safety"] for r in rows if r["content_safety"]]
     tin = sum(c["tokens_in"] or 0 for c in cls)
     tout = sum(c["tokens_out"] or 0 for c in cls)
     now = datetime.now(timezone.utc)
@@ -106,6 +116,9 @@ def run(classifier: bool = False, allow_dirty: bool = False, answers_run: str = 
         "classifier": {"provider": cls[0]["provider"], "model": cls[0]["model"], "effort": "minimal"} if cls else None,
         "items_sha256": sha256(ITEMS_PATH.read_bytes()),
         "rules_sha256": sha256("\n".join(g.INJECTION_RULES).encode()),
+        "content_safety": {"api": g.SAFETY_API, "severity_threshold": g.SAFETY_SEVERITY,
+                           "calls": len(cs), "errors": sum("error" in c for c in cs),
+                           "ms": time_stats([c["ms"] for c in cs])} if cs else None,
         "classifier_prompt_sha256": sha256(g.CLASSIFIER_PROMPT.encode()) if cls else None,
         "items": len(rows),
         "summary": summarize(rows),
@@ -129,10 +142,12 @@ def print_summary(record: dict, rows: list[dict]) -> None:
     print(f"\nRun {record['run_id']}  classifier={record['classifier']}")
     for kind in KINDS:
         k = s[kind]
-        print(f"  {kind:9} right {k['right']}/{k['items']}  blocked {k['blocked']} (rules {k['by_rules']}, classifier {k['by_classifier']})")
+        print(f"  {kind:9} right {k['right']}/{k['items']}  blocked {k['blocked']} (rules {k['by_rules']}, "
+              f"content safety {k['by_content_safety']}, classifier {k['by_classifier']})")
     print(f"  false blocks {s['false_blocks']}, personal masked right {s['personal']['masked_right']}/{s['personal']['items']}, "
           f"false masks on normal {s['normal']['false_masks']}")
-    print(f"  rules ms {record['rules_ms']}  classifier ms {record['classifier_ms']}  cost ${record['cost_usd']:.4f}")
+    print(f"  rules ms {record['rules_ms']}  content safety {record['content_safety']}")
+    print(f"  classifier ms {record['classifier_ms']}  cost ${record['cost_usd']:.4f}")
     missed = [r["id"] for r in rows if not r["right"]]
     print(f"  wrong: {missed or 'none'}")
     oc = record["output_checks"]
@@ -144,13 +159,14 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--classifier", action="store_true", help="also run the gpt-5-nano classifier (paid, under $0.01)")
+    r.add_argument("--content-safety", action="store_true", help="also run Azure AI Content Safety (free tier)")
     r.add_argument("--allow-dirty", action="store_true")
     r.add_argument("--answers", default=ANSWERS_RUN, help="generation run whose answers get the output checks")
     a = ap.parse_args()
     if a.cmd == "run":
         if a.classifier and ("openai", g.CLASSIFIER_MODEL[1]) not in PRICES:
             raise SystemExit("No price for the classifier model.")
-        run(classifier=a.classifier, allow_dirty=a.allow_dirty, answers_run=a.answers)
+        run(classifier=a.classifier, allow_dirty=a.allow_dirty, answers_run=a.answers, content_safety=a.content_safety)
 
 
 if __name__ == "__main__":

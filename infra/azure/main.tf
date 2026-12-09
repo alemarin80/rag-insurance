@@ -48,6 +48,18 @@ resource "azurerm_cognitive_deployment" "gpt5mini" {
   }
 }
 
+# --- Azure AI Content Safety: harmful-content check on each question ---
+
+resource "azurerm_cognitive_account" "content_safety" {
+  name                  = "${var.name}-safety-${random_string.suffix.result}"
+  custom_subdomain_name = "${var.name}-safety-${random_string.suffix.result}"
+  location              = azurerm_resource_group.rg.location
+  resource_group_name   = azurerm_resource_group.rg.name
+  kind                  = "ContentSafety"
+  sku_name              = "F0"  # free tier: 5,000 text checks a month
+  local_auth_enabled    = false # no API keys: Entra ID sign-in only
+}
+
 # --- the API ---
 
 resource "azurerm_container_app_environment" "env" {
@@ -150,6 +162,10 @@ resource "azurerm_container_app" "api" {
         value = azurerm_cognitive_account.openai.endpoint
       }
       env {
+        name  = "CONTENT_SAFETY_ENDPOINT"
+        value = azurerm_cognitive_account.content_safety.endpoint
+      }
+      env {
         name  = "DAILY_LIMIT"
         value = tostring(var.daily_limit)
       }
@@ -180,6 +196,18 @@ resource "azurerm_role_assignment" "app_openai" {
 resource "azurerm_role_assignment" "me_openai" {
   scope                = azurerm_cognitive_account.openai.id
   role_definition_name = "Cognitive Services OpenAI User"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
+resource "azurerm_role_assignment" "app_content_safety" {
+  scope                = azurerm_cognitive_account.content_safety.id
+  role_definition_name = "Cognitive Services User"
+  principal_id         = azurerm_container_app.api.identity[0].principal_id
+}
+
+resource "azurerm_role_assignment" "me_content_safety" {
+  scope                = azurerm_cognitive_account.content_safety.id
+  role_definition_name = "Cognitive Services User"
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
