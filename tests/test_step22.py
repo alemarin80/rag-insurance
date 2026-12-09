@@ -292,7 +292,7 @@ def test_ingest_reuses_cached_vectors_and_rejects_contexts_at_other_sizes(tmp_pa
     monkeypatch.setattr(ingest, "get_conn", Conn)
     monkeypatch.setattr(ingest, "init_schema", lambda: None)
     monkeypatch.setattr(ingest, "current_vectors", lambda: {})
-    monkeypatch.setattr(ingest, "build_rows", lambda pdfs, size, overlap: [("x.pdf", 1, 0, f"tekst {size}")])
+    monkeypatch.setattr(ingest, "build_rows", lambda pdfs, size, overlap, headings=False: [("x.pdf", 1, 0, f"tekst {size}")])
     ingest.cache_vectors({"tekst 600": [6.0]}, tmp_path / "cache.jsonl")
     embed = SimpleNamespace(calls=0)
 
