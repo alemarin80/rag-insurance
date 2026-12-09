@@ -48,6 +48,13 @@ resource "azurerm_cognitive_deployment" "gpt5mini" {
   }
 }
 
+# Key for the post-deploy check in CI: not counted toward the daily limit, tagged "ci" in the logs.
+# Copy it to GitHub once: gh secret set CI_API_KEY --body "$(terraform output -raw ci_api_key)"
+resource "random_password" "ci_api_key" {
+  length  = 40
+  special = false
+}
+
 # --- Azure AI Content Safety: harmful-content check on each question ---
 
 resource "azurerm_cognitive_account" "content_safety" {
@@ -105,6 +112,10 @@ resource "azurerm_container_app" "api" {
     name  = "api-keys"
     value = join(",", var.api_keys)
   }
+  secret {
+    name  = "ci-api-keys"
+    value = random_password.ci_api_key.result
+  }
 
   ingress {
     external_enabled = true
@@ -160,6 +171,10 @@ resource "azurerm_container_app" "api" {
       env {
         name  = "AZURE_OPENAI_ENDPOINT"
         value = azurerm_cognitive_account.openai.endpoint
+      }
+      env {
+        name        = "CI_API_KEYS"
+        secret_name = "ci-api-keys"
       }
       env {
         name  = "CONTENT_SAFETY_ENDPOINT"

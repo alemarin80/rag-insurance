@@ -11,3 +11,9 @@ output "content_safety_endpoint" {
   description = "CONTENT_SAFETY_ENDPOINT for guardrail runs from the laptop."
   value       = azurerm_cognitive_account.content_safety.endpoint
 }
+
+output "ci_api_key" {
+  description = "Key for the post-deploy check; store it as the GitHub secret CI_API_KEY."
+  value       = random_password.ci_api_key.result
+  sensitive   = true
+}
