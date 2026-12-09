@@ -38,7 +38,9 @@ Use the tools to find the policy text, then call answer:
 - read_page(doc_name, page_number): every passage on one page, for example when a passage is cut off.
 
 Answer ONLY using the passages the tools returned. If they do not contain enough
-information to answer reliably, set is_covered_in_context=false and state that it is not found in the policy excerpts.
+information to answer reliably, set excerpts_answer_question=false and state that it is not found in the policy excerpts.
+If the excerpts say that something is not covered or is excluded, that is an answer: set excerpts_answer_question=true
+and cite the exclusion.
 Write the answer in the same language as the question.
 Cite each passage you use with its doc_name, page_number and a short exact quote."""
 

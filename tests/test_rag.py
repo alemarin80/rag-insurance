@@ -15,6 +15,28 @@ def test_chunk_text_splits_with_overlap():
     assert all(len(c) <= 1200 for c in chunks)
 
 
+def test_the_model_sees_a_flag_named_for_the_excerpts_not_for_insurance_cover():
+    # "is_covered_in_context" was read as insurance cover: a correct "Nei, ikke dekket" answer came back
+    # flagged false, so the API dropped its citations and logged a refusal.
+    props = RagAnswer.model_json_schema()["properties"]
+    assert "is_covered_in_context" not in props
+    flag = props["excerpts_answer_question"]
+    assert "not covered" in flag["description"]
+
+
+def test_the_model_field_maps_to_the_name_the_code_and_api_use():
+    ans = RagAnswer.model_validate_json('{"excerpts_answer_question": true, "answer": "Nei.", "citations": []}')
+    assert ans.is_covered_in_context is True
+    assert RagAnswer(is_covered_in_context=False, answer="x", citations=[]).is_covered_in_context is False
+
+
+def test_prompt_says_a_not_covered_answer_is_still_an_answer():
+    from src.generation.rag import PROMPT
+
+    assert "excerpts_answer_question" in PROMPT
+    assert "not covered" in PROMPT
+
+
 def test_rag_answer_schema_refusal():
     ans = RagAnswer(
         is_covered_in_context=False,

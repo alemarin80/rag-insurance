@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Generator, Iterable, Literal
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 from src import guardrails
 from src.llm import generate_structured_usage, resolve, resolve_effort
 from src.retrieval.search import search, RetrievedChunk
@@ -30,8 +30,14 @@ class Citation(BaseModel):
 class RagAnswer(BaseModel):
     """Structured RAG output enforcing grounding and explicit refusal."""
 
+    # The model sees "excerpts_answer_question"; the code and the API keep "is_covered_in_context". The old name was
+    # read as insurance cover: a correct "not covered" answer came back false and lost its citations.
+    model_config = ConfigDict(populate_by_name=True)
+
     is_covered_in_context: bool = Field(
-        description="False if the policy context does not answer the question"
+        alias="excerpts_answer_question",
+        description="True if the policy excerpts answer the question, also when the answer is that something is "
+        "not covered or excluded. False only if the excerpts don't contain the answer.",
     )
     answer: str = Field(
         description="Concise answer in the same language as the question, or explicit refusal"
@@ -91,7 +97,9 @@ class AskTimings:
 
 PROMPT = """You are an insurance policy assistant.
 Answer ONLY using the policy excerpts below. If the excerpts do not contain enough
-information to answer reliably, set is_covered_in_context=false and state that it is not found in the policy excerpts.
+information to answer reliably, set excerpts_answer_question=false and state that it is not found in the policy excerpts.
+If the excerpts say that something is not covered or is excluded, that is an answer: set excerpts_answer_question=true
+and cite the exclusion.
 Write the answer in the same language as the question.
 
 Policy excerpts:
