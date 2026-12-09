@@ -129,3 +129,61 @@ def test_rerank_passes_its_mode_to_the_scorer(mode, monkeypatch, candidates):
     calls = use_scores(monkeypatch, {i: 0.0 for i in range(1, 6)})
     search_module.search("spm", mode=mode, query_vector=[0.1])
     assert [m for m, _ in calls] == [mode]
+
+
+def test_configure_reranker_sets_the_candidate_count_used_by_vector_rerank(monkeypatch):
+    monkeypatch.setattr(search_module, "RERANK_CANDIDATES", 20)
+    monkeypatch.setattr(search_module, "RERANK_ONNX_INT8", False)
+    seen = {}
+    real_search = search_module.search
+
+    def fake_search(query, mode="hybrid", top_k=5, query_vector=None):
+        if mode == "vector":
+            seen["top_k"] = top_k
+            return [chunk(i) for i in range(1, 6)]
+        return real_search(query, mode, top_k, query_vector)
+
+    monkeypatch.setattr(search_module, "search", fake_search)
+    use_scores(monkeypatch, {i: float(i) for i in range(1, 6)})
+    search_module.configure_reranker(candidates=10)
+    real_search("spm", "vector_rerank", query_vector=[0.1])
+    assert seen["top_k"] == 10
+
+
+def test_configure_reranker_onnx_loads_the_int8_file_and_drops_cached_models(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    loaded = []
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(float32="f32"))
+    monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(CrossEncoder=None))
+    monkeypatch.setattr(search_module, "_load_onnx_reranker", lambda *args: loaded.append(args) or "onnx model")
+    monkeypatch.setattr(search_module, "RERANK_ONNX_DIR", tmp_path)
+    monkeypatch.setattr(search_module, "RERANK_CANDIDATES", 20)
+    monkeypatch.setattr(search_module, "RERANK_ONNX_INT8", False)
+    monkeypatch.setattr(search_module, "_rerankers", {"hybrid_bm25_rerank": "old torch model"})
+    search_module.configure_reranker(onnx_int8=True)
+    assert search_module.get_reranker("hybrid_bm25_rerank") == "onnx model"
+    model, revision = search_module.RERANK_MODELS["hybrid_bm25_rerank"]
+    assert loaded == [(tmp_path / search_module.RERANK_ONNX_FILE, model, revision)]
+
+
+def test_onnx_reranker_without_the_exported_file_says_how_to_make_it(tmp_path):
+    with pytest.raises(FileNotFoundError, match="export_onnx_reranker"):
+        search_module._load_onnx_reranker(tmp_path / "missing.onnx", "m", "r")
+
+
+def test_configure_reranker_onnx_is_only_for_the_bge_model(monkeypatch):
+    monkeypatch.setattr(search_module, "RERANK_ONNX_INT8", False)
+    monkeypatch.setattr(search_module, "_rerankers", {})
+    search_module.configure_reranker(onnx_int8=True)
+    with pytest.raises(ValueError):
+        search_module.get_reranker("hybrid_bm25_rerank_gte")
+    search_module.configure_reranker(onnx_int8=False)
+
+
+@pytest.mark.parametrize("candidates, onnx, tag", [(20, False, ""), (10, False, "-k10"), (20, True, "-onnx8"), (10, True, "-k10-onnx8")])
+def test_rerank_tag_names_the_non_default_settings_for_run_ids(monkeypatch, candidates, onnx, tag):
+    monkeypatch.setattr(search_module, "RERANK_CANDIDATES", candidates)
+    monkeypatch.setattr(search_module, "RERANK_ONNX_INT8", onnx)
+    assert search_module.rerank_tag() == tag

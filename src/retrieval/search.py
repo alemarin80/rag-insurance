@@ -7,7 +7,9 @@ merged with RRF), hybrid_bm25_rerank (the top 20 of hybrid_bm25, reordered by
 a cross-encoder) and hybrid_bm25_rerank_gte (the same with a lighter cross-encoder).
 """
 
+import os
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from google import genai
 from google.genai import types
 from src.ingestion.db import get_conn
@@ -29,6 +31,10 @@ RRF_K = 60
 CANDIDATES = 30  # chunks per side before fusion
 RERANK_CANDIDATES = 20  # hybrid_bm25 chunks the reranker reorders
 RERANK_MAX_LENGTH = 512  # tokens per (question, chunk) pair
+# Optional: the bge model exported to ONNX with int8 dynamic quantization (made once by a script, kept out of git).
+RERANK_ONNX_INT8 = False
+RERANK_ONNX_DIR = Path(os.getenv("RERANK_ONNX_DIR", "~/.cache/rag_insurance/bge-reranker-v2-m3-onnx")).expanduser()
+RERANK_ONNX_FILE = "model_int8.onnx"  # written by src/retrieval/export_onnx_reranker.py
 
 _rerankers: dict = {}
 
@@ -90,18 +96,65 @@ def _hybrid_bm25(query: str, q_vec: list[float], top_k: int) -> list[RetrievedCh
     return [RetrievedChunk(*rows_by_id[i][:4], score, rows_by_id[i][4]) for i, score in fused[:top_k]]
 
 
+def configure_reranker(candidates: int | None = None, onnx_int8: bool | None = None) -> None:
+    """Change how many candidates the reranker reorders, or switch the bge model to ONNX int8. Drops loaded models."""
+    global RERANK_CANDIDATES, RERANK_ONNX_INT8
+    if candidates is not None:
+        RERANK_CANDIDATES = candidates
+    if onnx_int8 is not None:
+        RERANK_ONNX_INT8 = onnx_int8
+    _rerankers.clear()
+
+
+def rerank_tag() -> str:
+    """Run-id suffix for settings that differ from the default (20 candidates, PyTorch float32)."""
+    return (f"-k{RERANK_CANDIDATES}" if RERANK_CANDIDATES != 20 else "") + ("-onnx8" if RERANK_ONNX_INT8 else "")
+
+
 def get_reranker(mode: str = "hybrid_bm25_rerank"):
     """Load the cross-encoder of a rerank mode once per process. torch is imported here, not at module level."""
     if mode not in _rerankers:
+        model, revision = RERANK_MODELS[mode]
+        if RERANK_ONNX_INT8:
+            if mode != "hybrid_bm25_rerank":
+                raise ValueError("ONNX int8 exists only for the bge model (hybrid_bm25_rerank, vector_rerank).")
+            _rerankers[mode] = _load_onnx_reranker(RERANK_ONNX_DIR / RERANK_ONNX_FILE, model, revision)
+            return _rerankers[mode]
         import torch
         from sentence_transformers import CrossEncoder
 
-        model, revision = RERANK_MODELS[mode]
         # float32 for every model: gte's config asks for float16, which is several times slower on a CPU.
         _rerankers[mode] = CrossEncoder(
             model, revision=revision, max_length=RERANK_MAX_LENGTH, device="cpu", model_kwargs={"dtype": torch.float32}
         )
     return _rerankers[mode]
+
+
+class _OnnxCrossEncoder:
+    """The bge cross-encoder as an int8 ONNX model, scored with onnxruntime. Same predict() output as CrossEncoder."""
+
+    def __init__(self, path: Path, model: str, revision: str, threads: int = 4):
+        import onnxruntime as ort
+        from transformers import AutoTokenizer
+
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads  # physical cores; hyperthreads are slower
+        self.session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+        self.tokenizer = AutoTokenizer.from_pretrained(model, revision=revision, local_files_only=True)
+
+    def predict(self, pairs, show_progress_bar=False):
+        import numpy as np
+
+        enc = self.tokenizer([q for q, _ in pairs], [t for _, t in pairs], padding=True, truncation=True,
+                             max_length=RERANK_MAX_LENGTH, return_tensors="np")
+        logits = self.session.run(["logits"], {"input_ids": enc["input_ids"], "attention_mask": enc["attention_mask"]})[0]
+        return 1 / (1 + np.exp(-logits[:, 0]))  # sigmoid, as CrossEncoder applies for one label
+
+
+def _load_onnx_reranker(path: Path, model: str, revision: str) -> _OnnxCrossEncoder:
+    if not path.exists():
+        raise FileNotFoundError(f"No ONNX reranker at {path}. Run: python -m src.retrieval.export_onnx_reranker")
+    return _OnnxCrossEncoder(path, model, revision)
 
 
 def warm_reranker(mode: str = "hybrid_bm25_rerank") -> None:
@@ -112,13 +165,12 @@ def warm_reranker(mode: str = "hybrid_bm25_rerank") -> None:
 def rerank_info(mode: str = "hybrid_bm25_rerank") -> dict:
     """Return what a run record needs: model, revision (commit hash of the local copy), versions, candidates."""
     from importlib.metadata import version
-    from pathlib import Path
 
     from huggingface_hub import snapshot_download
 
     model, revision = RERANK_MODELS[mode]
     snapshot = Path(snapshot_download(model, revision=revision, local_files_only=True))
-    return {
+    info = {
         "model": model,
         "revision": snapshot.name,
         "max_length": RERANK_MAX_LENGTH,
@@ -127,6 +179,13 @@ def rerank_info(mode: str = "hybrid_bm25_rerank") -> dict:
         "sentence-transformers": version("sentence-transformers"),
         "torch": version("torch"),
     }
+    if RERANK_ONNX_INT8:
+        from hashlib import sha256
+
+        onnx_file = RERANK_ONNX_DIR / RERANK_ONNX_FILE
+        info |= {"dtype": "int8 (ONNX dynamic quantization)", "onnx_file": RERANK_ONNX_FILE,
+                 "onnx_sha256": sha256(onnx_file.read_bytes()).hexdigest(), "onnxruntime": version("onnxruntime")}
+    return info
 
 
 def _cross_encoder_scores(pairs: list[tuple[str, str]], mode: str = "hybrid_bm25_rerank") -> list[float]:

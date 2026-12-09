@@ -40,7 +40,9 @@ from src.ingestion.ingest import CHUNK_OVERLAP, CHUNK_SIZE, build_rows, merge_ch
 from src.llm import EMBED_DIM, EMBED_MODEL, generate_structured_usage, resolve
 from src.pricing import cost_usd
 from src.retrieval import bm25
-from src.retrieval.search import MODES, RERANK_MODELS, VECTOR_RERANK, VECTOR_RERANK_MODEL, rerank_info, search, warm_reranker
+from src.retrieval.search import (
+    MODES, RERANK_MODELS, VECTOR_RERANK, VECTOR_RERANK_MODEL, configure_reranker, rerank_info, rerank_tag, search, warm_reranker,
+)
 
 QUESTIONS_PATH = Path("data/retrieval_eval2.jsonl")
 OLD_QUESTIONS_PATH = Path("data/retrieval_eval.jsonl")
@@ -608,7 +610,8 @@ def run(mode: str, split: str = "dev2", size: int = CHUNK_SIZE, overlap: int = C
 
     chunks_hash = sha256(json.dumps(chunks, ensure_ascii=False).encode())
     now = datetime.now(timezone.utc)
-    run_id = f"{now:%Y%m%dT%H%M%S%fZ}-{mode}-{split}-c{size}"
+    tag = rerank_tag() if mode in RERANK_MODELS or mode == VECTOR_RERANK else ""
+    run_id = f"{now:%Y%m%dT%H%M%S%fZ}-{mode}{tag}-{split}-c{size}"
     lengths = sorted(len(c["content"]) for c in chunks)
     record = {
         "run_id": run_id, "time": now.isoformat(timespec="seconds"), "commit": commit, "dirty": bool(changed),
@@ -678,6 +681,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--overlap", type=int, default=CHUNK_OVERLAP)
     p.add_argument("--baseline", metavar="RUN_ID")
     p.add_argument("--allow-dirty", action="store_true")
+    p.add_argument("--rerank-candidates", type=int, help="chunks the reranker reorders (default 20)")
+    p.add_argument("--onnx-int8", action="store_true", help="bge reranker as ONNX int8 (see RERANK_ONNX_DIR)")
     args = parser.parse_args(argv)
     if args.command == "plan":
         show_plan()
@@ -690,6 +695,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "recheck":
         recheck()
     else:
+        configure_reranker(args.rerank_candidates, args.onnx_int8)
         run(args.mode, args.split, args.chunk_size, args.overlap, args.baseline, args.allow_dirty)
 
 
