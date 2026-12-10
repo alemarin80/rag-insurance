@@ -270,8 +270,8 @@ def ask_endpoint(req: AskRequest, request: Request):
         result = ask_detailed(req.question, mode=req.mode, top_k=req.top_k,
                               enforce_checks=True, timings=metrics.timings)
         return checked_response(result, metrics)
-    except (Exception, SystemExit):
-        metrics.outcome = "error"
+    except (Exception, SystemExit) as e:
+        metrics.outcome, metrics.error_type = "error", type(e).__name__
         raise HTTPException(status_code=503, detail=ASK_ERROR) from None
 
 
@@ -289,8 +289,8 @@ def stream_answer(req: AskRequest, metrics: RequestMetrics):
         except StopIteration as done:
             response = checked_response(done.value, metrics)
         yield sse("done", response.model_dump(mode="json"))
-    except (Exception, SystemExit):
-        metrics.outcome = "error"
+    except (Exception, SystemExit) as e:
+        metrics.outcome, metrics.error_type = "error", type(e).__name__
         yield sse("error", {"message": ASK_ERROR})
 
 

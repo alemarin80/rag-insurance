@@ -305,6 +305,7 @@ def test_validation_error_retains_usage_if_available(service, monkeypatch, caplo
     assert "private validation detail" not in response.text + caplog.text
     record, = metric_records(caplog)
     assert record["outcome"] == "error" and record["http_status"] == 200
+    assert record["error_type"] == "RuntimeError"  # the class only: messages can hold private detail
     assert record["validation_ms"] is not None and record["first_visible_answer_ms"] is None
     assert record["output_tokens"] == 25 and record["estimated_generation_cost_usd"] is None
 

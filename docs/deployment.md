@@ -34,7 +34,7 @@ After a deploy, `python -m src.evals.deploy_check` asks the live chat route 6 fi
 
 ## Monitoring
 
-The API writes one JSON record per question to the Container Apps console log (`ask_request` in `src/api/metrics.py`). It holds the outcome, which check blocked the question, guard errors, the time of each phase, tokens and estimated cost, but never the question or the answer. In the Log Analytics workspace, the saved query "Questions per day" (category `rag-insurance`) sums them per day.
+The API writes one JSON record per question to the Container Apps console log (`ask_request` in `src/api/metrics.py`). It holds the outcome, the error type when a question fails (the exception class, never its message), which check blocked the question, guard errors, the time of each phase, tokens and estimated cost, but never the question or the answer. In the Log Analytics workspace, the saved query "Questions per day" (category `rag-insurance`) sums them per day.
 
 Terraform also sets 4 alert rules, which email `alert_email`. Each runs every 15 minutes over the last hour and leaves out the CI checks:
 

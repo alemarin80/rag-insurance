@@ -21,6 +21,7 @@ class RequestMetrics:
     mode: str | None = None
     source: str = "user"  # "ci" for the post-deploy check's key
     outcome: str | None = None
+    error_type: str | None = None  # exception class name when outcome is "error"; never the message
     http_status: int | None = None
     first_progress_ms: float | None = None
     first_visible_answer_ms: float | None = None
@@ -46,7 +47,7 @@ class RequestMetrics:
             )
         record = dict(
             event="ask_request", timestamp=datetime.now(timezone.utc).isoformat(),
-            endpoint=endpoint, source=self.source, http_status=self.http_status, outcome=outcome, mode=self.mode,
+            endpoint=endpoint, source=self.source, http_status=self.http_status, outcome=outcome, error_type=self.error_type, mode=self.mode,
             input_guard_ms=trace.phases.get("input_guard"), search_ms=trace.phases.get("search"),
             generation_ms=trace.phases.get("generation"), validation_ms=trace.phases.get("validation"),
             total_ms=self.elapsed_ms(), first_progress_ms=self.first_progress_ms,
