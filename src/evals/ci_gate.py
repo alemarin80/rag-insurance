@@ -36,7 +36,9 @@ def retrieval_numbers(split: str = "dev2") -> dict:
     from src.retrieval.search import search
 
     chunks = r2.db_chunks()
-    if {c["content"] for c in chunks} != r2.expected_texts(r2.CHUNK_SIZE, r2.CHUNK_OVERLAP):
+    if not any(r2.PDF_DIR.glob("*.pdf")):  # CI: the policy PDFs aren't in the repo, so chunks can't be re-cut
+        print("No policy PDFs here: not checking that the fixture matches the current chunking code.")
+    elif {c["content"] for c in chunks} != r2.expected_texts(r2.CHUNK_SIZE, r2.CHUNK_OVERLAP):
         raise SystemExit("The database chunks aren't the default chunks: the chunking changed or the fixture is old. "
                          "Run `python -m src.evals.ci_fixture export` on a database with the new chunks and commit it.")
     questions = [q for q in read_jsonl(r2.QUESTIONS_PATH) if q["split"] == split and not q["dropped"]]

@@ -3,8 +3,9 @@
     python -m src.evals.ci_fixture export   # from the local database (default chunks) to data/ci_chunks.jsonl
     python -m src.evals.ci_fixture load     # into an empty database (CI's pgvector service)
 
-The eval runner checks that the database chunks equal what ingest would make now, so a change to
-the chunking code fails CI until the fixture is exported again and committed.
+Where the policy PDFs are present (not in CI: they aren't in the repo), the gate checks that the
+database chunks equal what ingest would make now, so a change to the chunking code fails the local
+gate until the fixture is exported again and committed.
 """
 
 import argparse
